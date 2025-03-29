@@ -364,8 +364,9 @@ def set_route(app: Flask, model, device):
                 return success_response("요청이 성공적으로 처리되었습니다.",
                                         user_data)
             except Exception as e:
-                return error_response(f"서버 오류: {str(e)}", 500)
-                
+                return error_response("요청 진행 중 오류가 발생하였습니다.",
+                                      "Internal Server Error",
+                                      500) 
             finally:
                 session.close()
         
@@ -383,7 +384,8 @@ def set_route(app: Flask, model, device):
             try:
                 if data.get('current_password') and data.get('new_password'):
                     if not check_password_hash(current_user.password_hash, data['current_password']):
-                        return error_response("입력된 비밀번호가 맞지 않습니다.", 
+                        return error_response("현재 비밀번호가 일치하지 않습니다.",
+                                              "Bad Request",
                                               400)
                     
                     current_user.password_hash = generate_password_hash(data['new_password'])
