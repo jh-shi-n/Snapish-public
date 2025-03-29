@@ -169,71 +169,70 @@ def set_route(app: Flask, model, device):
     @app.route('/predict', methods=['POST'])
     @token_required
     def predict(user_id):
-        try:
-            if 'image' in request.files:
-                file = request.files['image']
-                # 파일 이름이 비어있는지 먼저 확인
-                if file.filename == '':
-                    return error_response("파일이 선택되지 않았습니다.",
-                                          "Method Not Allowed",
-                                          405)   
-                # 파일 타입 검증
-                if not allowed_file(file.filename):
-                    return error_response("지원하지 않는 파일 형식입니다.",
-                                          "Unsupported Media Type",
-                                          415)               
-                try:
-                    img = Image.open(file.stream).convert('RGB')
-                except Exception as e:
-                    return error_response("요청 파일을 처리할 수 없습니다",
-                                          "Bad Request",
-                                          400)
-
-            # 이미지 최적화
+        if 'image' in request.files:
+            file = request.files['image']
+            # 파일 이름이 비어있는지 먼저 확인
+            if file.filename == '':
+                return error_response("파일이 선택되지 않았습니다.",
+                                        "Method Not Allowed",
+                                        405)   
+            # 파일 타입 검증
+            if not allowed_file(file.filename):
+                return error_response("지원하지 않는 파일 형식입니다.",
+                                        "Unsupported Media Type",
+                                        415)               
             try:
-                img = optimize_image(img)
-            except:
+                img = Image.open(file.stream).convert('RGB')
+            except Exception as e:
                 return error_response("요청 파일을 처리할 수 없습니다",
-                                    "Bad Request",
-                                    400)
+                                        "Bad Request",
+                                        400)
 
-            results = model(img, exist_ok=True, device=device)
-            detections = []
-            
-            with app.app_context():
-                for result in results:  # Iterate over results
-                    for cls, conf, bbox in zip(result.boxes.cls, result.boxes.conf, result.boxes.xyxy):
-                        if float(conf) > current_app.config["CONF_SCORE"]:
-                            detections.append({
-                                'label': current_app.config["LABELS_KOREAN"].get(int(cls), '알 수 없는 라벨'),
-                                'confidence': float(conf),
-                                'prohibited_dates': current_app.config["PROHIBITED_DATES"].get(
-                                                    current_app.config["LABELS_KOREAN"].get(int(cls), ''), ''),
-                                'bbox': bbox.tolist()
-                            })
-                        
-            detections.sort(key=lambda x: x['confidence'], reverse=True)
-            
-            # 검출 여부에 따라 if-else
-            if detections:
-                top_fish = detections[0]['label']
-                try:
-                    assistant_request_id = assistant_talk_request(f"{top_fish}")
-                
-                except Exception as e:
-                    print(f"assistant_request_id 호출 실패 : {e}")
-                    assistant_request_id = None
+        # 이미지 최적화
+        try:
+            img = optimize_image(img)
+        except:
+            return error_response("요청 파일을 처리할 수 없습니다",
+                                "Bad Request",
+                                400)
 
+        results = model(img, exist_ok=True, device=device)
+        detections = []
+        
+        with app.app_context():
+            for result in results:  # Iterate over results
+                for cls, conf, bbox in zip(result.boxes.cls, result.boxes.conf, result.boxes.xyxy):
+                    if float(conf) > current_app.config["CONF_SCORE"]:
+                        detections.append({
+                            'label': current_app.config["LABELS_KOREAN"].get(int(cls), '알 수 없는 라벨'),
+                            'confidence': float(conf),
+                            'prohibited_dates': current_app.config["PROHIBITED_DATES"].get(
+                                                current_app.config["LABELS_KOREAN"].get(int(cls), ''), ''),
+                            'bbox': bbox.tolist()
+                        })
+                    
+        detections.sort(key=lambda x: x['confidence'], reverse=True)
+            
+        # 검출 여부에 따라 if-else
+        if detections:
+            top_fish = detections[0]['label']
+            try:
+                assistant_request_id = assistant_talk_request(f"{top_fish}")
+            
+            except Exception as e:
+                print(f"assistant_request_id 호출 실패 : {e}")
+                assistant_request_id = None
+
+        else:
+            if not results[0].boxes.cls.size(0) :
+                return error_response("물고기를 감지할 수 없습니다.",
+                                        "Unprocessable Entity",
+                                        422)
             else:
-                if not results[0].boxes.cls.size(0) :
-                    return error_response("물고기를 감지할 수 없습니다.",
-                                          "Unprocessable Entity",
-                                          422)
-                else:
-                    return error_response("물고기를 감지할 수 없습니다.",
-                                          "No content",
-                                          204)
-
+                return error_response("물고기를 감지할 수 없습니다.",
+                                        "No content",
+                                        204)
+        try:
             # 결과 DB 저장
             session = Session()
             
