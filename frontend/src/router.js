@@ -100,6 +100,10 @@ const routes = [
     component: Catches, // Catches 컴포넌트 추가
     meta: { requiresAuth: true },
   },
+  {
+    path: "/:pathMatch(.*)*",
+    redirect: "/",
+  },
 ];
 
 // 라우터 생성
