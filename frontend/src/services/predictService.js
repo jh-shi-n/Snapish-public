@@ -1,8 +1,8 @@
 import axios from 'axios' 
 
 const baseUrl = process.env.VUE_APP_BASE_URL;
-const apiassistBaseUrl = `${baseUrl}/predict/chat`;
-const apipredictBaseUrl = `${baseUrl}/predict`
+const apiassistBaseUrl = `${baseUrl}/api/predict/chat`;
+const apipredictBaseUrl = `${baseUrl}/api/predict`
 
 // AI Predict Request
 export async function requestPredict(formdata, token=null) {

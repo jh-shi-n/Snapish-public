@@ -201,7 +201,7 @@ export default createStore({
     // Authentication actions
     async login({ commit }, { username, password }) {
       try {
-        const response = await axios.post("/login", { username, password });
+        const response = await axios.post("/api/login", { username, password });
         const { token, user } = response.data.data; // Removed 'message'
 
         // 저장소와 로컬 스토리지 업데이트
@@ -221,7 +221,7 @@ export default createStore({
     },
     async signup(_, { username, email, password }) {
       try {
-        await axios.post("/signup", { username, email, password });
+        await axios.post("/api/signup", { username, email, password });
         // 회원가입 성공 후 추가 로직
       } catch (error) {
         console.error("Signup error:", error);
@@ -236,7 +236,7 @@ export default createStore({
     },
     async fetchUserProfile({ commit }) {
       try {
-        const response = await axios.get(`${baseUrl}/profile`, {
+        const response = await axios.get(`${baseUrl}/api/profile`, {
           headers: {
             Authorization: `Bearer ${localStorage.getItem('token')}`
           }
@@ -249,7 +249,7 @@ export default createStore({
     },
     async updateProfile({ commit, state }, payload) {
       try {
-        const response = await axios.put("/profile", payload);
+        const response = await axios.put("/api/profile", payload);
         const updatedUser = response.data;
         localStorage.setItem("user", JSON.stringify(updatedUser));
         commit("setAuth", {
@@ -266,7 +266,7 @@ export default createStore({
     async fetchCatches({ commit, state }) {
       if (state.isAuthenticated) {
         try {
-          const response = await axios.get("/catches", {
+          const response = await axios.get("/api/catches", {
             headers: {
               Authorization: `Bearer ${state.token}`,
             },
@@ -290,7 +290,7 @@ export default createStore({
     },
     async addCatch({ commit }, newCatch) {
       try {
-        const response = await axios.post("/catches", newCatch);
+        const response = await axios.post("/api/catches", newCatch);
         commit("addCatch", response.data);
       } catch (error) {
         console.error("Error adding catch:", error);
@@ -302,7 +302,7 @@ export default createStore({
           throw new Error('Catch ID is required');
         }
         const token = localStorage.getItem("token");
-        const response = await axios.put(`/catches/${updatedCatch.id}`,
+        const response = await axios.put(`/api/catches/${updatedCatch.id}`,
           updatedCatch,
           {
             headers: {
@@ -325,7 +325,7 @@ export default createStore({
       try {
         const token = localStorage.getItem("token");
 
-        await axios.delete(`${baseUrl}/catches/${catchId}`, {
+        await axios.delete(`/api/catches/${catchId}`, {
 
           headers: {
             Authorization: `Bearer ${token}`,
@@ -431,7 +431,7 @@ export default createStore({
     },
     async createCatch({ commit }, catchData) {
       try {
-        const response = await axios.post('/catches', catchData, {
+        const response = await axios.post('/api/catches', catchData, {
           headers: {
             Authorization: `Bearer ${localStorage.getItem('token')}`
           }

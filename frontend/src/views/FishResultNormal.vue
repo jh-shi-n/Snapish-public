@@ -298,7 +298,7 @@ const fetchDetections = async () => {
   try {
     const token = localStorage.getItem('token');
     if (token && route.query.imageUrl) {
-      const response = await axios.get(`${baseUrl}/predict/save`, {
+      const response = await axios.get(`${baseUrl}/api/predict/save`, {
         params: {
           imageUrl: route.query.imageUrl,
         },
@@ -447,7 +447,7 @@ const downloadPhotocard = () => {
 // 이미지 소스 계산
 const imageSource = computed(() => {
   if (imageUrl.value && store.state.isAuthenticated) {
-    return `${BACKEND_BASE_URL}/uploads/${imageUrl.value}`; // Authenticated users get the image from backend
+    return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`; // Authenticated users get the image from backend
   } else if (imageBase64.value) {
     return `data:image/jpeg;base64,${imageBase64.value}`; // Unauthenticated users get base64 image
   }

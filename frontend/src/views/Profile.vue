@@ -163,7 +163,7 @@ const uploadAvatar = async (event) => {
         const formData = new FormData();
         formData.append('avatar', file);
         try {
-            const response = await axios.post(`${baseUrl}/profile/avatar`, formData, {
+            const response = await axios.post(`${baseUrl}/api/profile/avatar`, formData, {
 
                 headers: {
                     'Content-Type': 'multipart/form-data',

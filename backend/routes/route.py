@@ -65,7 +65,7 @@ def set_route(app: Flask, model, device):
                                   500)
         
 
-    @app.route('/signup', methods=['POST', 'GET'])
+    @app.route('/api/signup', methods=['POST', 'GET'])
     def signup():
         data = request.get_json()
         if not data:
@@ -118,7 +118,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
 
-    @app.route('/login', methods=['POST', 'GET'])
+    @app.route('/api/login', methods=['POST'])
     def login():
         data = request.get_json()
         username = data.get('username')
@@ -166,7 +166,7 @@ def set_route(app: Flask, model, device):
 
 
     # predict API
-    @app.route('/predict', methods=['POST'])
+    @app.route('/api/predict', methods=['POST'])
     @token_required
     def predict(user_id):
         if 'image' in request.files:
@@ -308,7 +308,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
         
-    @app.route('/predict/chat', methods=['POST'])
+    @app.route('/api/predict/chat', methods=['POST'])
     def assistant_talk_result():
         thread_id = request.form.get('thread_id')
         run_id = request.form.get('run_id')
@@ -337,7 +337,7 @@ def set_route(app: Flask, model, device):
                                   "Internal server error",
                                   500)
 
-    @app.route('/profile', methods=['GET', 'PUT'])
+    @app.route('/api/profile', methods=['GET', 'PUT'])
     @token_required
     def profile(user_id):
         session = Session()
@@ -445,7 +445,7 @@ def set_route(app: Flask, model, device):
     #         session.close()
             
 
-    @app.route('/catches', methods=['POST'])
+    @app.route('/api/catches', methods=['POST'])
     @token_required
     def create_catch(user_id):
         data = request.get_json()
@@ -484,7 +484,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches', methods=['GET'])
+    @app.route('/api/catches', methods=['GET'])
     @token_required
     def get_catches(user_id):
         session = Session()
@@ -518,7 +518,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches/<int:catch_id>', methods=['PUT'])
+    @app.route('/api/catches/<int:catch_id>', methods=['PUT'])
     @token_required
     def update_catch(user_id, catch_id):
         data = request.get_json()
@@ -601,7 +601,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches/<int:catch_id>', methods=['DELETE'])
+    @app.route('/api/catches/<int:catch_id>', methods=['DELETE'])
     @token_required
     def delete_catch(user_id, catch_id):
         session = Session()
@@ -633,7 +633,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/uploads/<path:filename>', methods=['GET', 'POST'])
+    @app.route('/api/uploads/<path:filename>', methods=['GET', 'POST'])
     def uploaded_file(filename):
         response = send_from_directory('uploads', filename)
         # 캐시 컨트롤 헤더 추가
@@ -641,7 +641,7 @@ def set_route(app: Flask, model, device):
         response.headers['Vary'] = 'Accept-Encoding'
         return response
 
-    @app.route('/predict/save', methods=['GET', 'POST'])
+    @app.route('/api/predict/save', methods=['GET', 'POST'])
     @token_required
     def get_detections(user_id):
         imageUrl = request.args.get('imageUrl')
@@ -737,7 +737,7 @@ def set_route(app: Flask, model, device):
 
         
     # Endpoint to handle avatar upload
-    @app.route('/profile/avatar', methods=['POST'])
+    @app.route('/api/profile/avatar', methods=['POST'])
     @token_required
     def upload_avatar(user_id):
         # Check request result 
