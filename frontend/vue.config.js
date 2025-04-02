@@ -3,18 +3,9 @@ const baseUrl = process.env.VUE_APP_BASE_URL;
 
 module.exports = {
   devServer: {
-    port: 80, // 원하는 포트 번호로 변경
+    historyApiFallback: true,
+    port: 8080, // 원하는 포트 번호로 변경
     proxy: {
-      "/": {
-        target: baseUrl,
-        changeOrigin: true,
-        ws: false,
-      },
-      "/backend": {
-        target: baseUrl,
-        changeOrigin: true,
-        ws: false,
-      },
       "/api": {
         target: baseUrl,
         changeOrigin: true,

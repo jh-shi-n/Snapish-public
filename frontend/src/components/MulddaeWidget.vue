@@ -75,8 +75,8 @@ const currentDate = computed(() => {
 })
 
 const getMoonIcon = (phase) => {
-  if (phase === 0) return moonPhaseIcons["new"]
-  if (phase > 0 && phase < 0.25) return moonPhaseIcons["waxing_crescent"]
+  if (phase >= 0 && phase < 0.125) return moonPhaseIcons["new"] 
+  if (phase >= 0.125 && phase < 0.25) return moonPhaseIcons["waxing_crescent"] 
   if (phase === 0.25) return moonPhaseIcons["first_quarter"]
   if (phase > 0.25 && phase < 0.5) return moonPhaseIcons["waxing_gibbous"]
   if (phase === 0.5) return moonPhaseIcons["full"]
@@ -87,8 +87,8 @@ const getMoonIcon = (phase) => {
 }
 
 const getMoonPhaseTitle = (phase) => {
-  if (phase === 0) return moonPhaseTitles["new"]
-  if (phase > 0 && phase < 0.25) return moonPhaseTitles["waxing_crescent"]
+  if (phase >= 0 && phase < 0.125) return moonPhaseTitles["new"]
+  if (phase >= 0.125 && phase < 0.25) return moonPhaseTitles["waxing_crescent"]
   if (phase === 0.25) return moonPhaseTitles["first_quarter"]
   if (phase > 0.25 && phase < 0.5) return moonPhaseTitles["waxing_gibbous"]
   if (phase === 0.5) return moonPhaseTitles["full"]

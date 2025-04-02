@@ -65,7 +65,7 @@ def set_route(app: Flask, model, device):
                                   500)
         
 
-    @app.route('/signup', methods=['POST', 'GET'])
+    @app.route('/api/signup', methods=['POST', 'GET'])
     def signup():
         data = request.get_json()
         if not data:
@@ -118,7 +118,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
 
-    @app.route('/login', methods=['POST', 'GET'])
+    @app.route('/api/login', methods=['POST'])
     def login():
         data = request.get_json()
         username = data.get('username')
@@ -166,74 +166,73 @@ def set_route(app: Flask, model, device):
 
 
     # predict API
-    @app.route('/predict', methods=['POST'])
+    @app.route('/api/predict', methods=['POST'])
     @token_required
     def predict(user_id):
-        try:
-            if 'image' in request.files:
-                file = request.files['image']
-                # 파일 이름이 비어있는지 먼저 확인
-                if file.filename == '':
-                    return error_response("파일이 선택되지 않았습니다.",
-                                          "Method Not Allowed",
-                                          405)   
-                # 파일 타입 검증
-                if not allowed_file(file.filename):
-                    return error_response("지원하지 않는 파일 형식입니다.",
-                                          "Unsupported Media Type",
-                                          415)               
-                try:
-                    img = Image.open(file.stream).convert('RGB')
-                except Exception as e:
-                    return error_response("요청 파일을 처리할 수 없습니다",
-                                          "Bad Request",
-                                          400)
-
-            # 이미지 최적화
+        if 'image' in request.files:
+            file = request.files['image']
+            # 파일 이름이 비어있는지 먼저 확인
+            if file.filename == '':
+                return error_response("파일이 선택되지 않았습니다.",
+                                        "Method Not Allowed",
+                                        405)   
+            # 파일 타입 검증
+            if not allowed_file(file.filename):
+                return error_response("지원하지 않는 파일 형식입니다.",
+                                        "Unsupported Media Type",
+                                        415)               
             try:
-                img = optimize_image(img)
-            except:
+                img = Image.open(file.stream).convert('RGB')
+            except Exception as e:
                 return error_response("요청 파일을 처리할 수 없습니다",
-                                    "Bad Request",
-                                    400)
+                                        "Bad Request",
+                                        400)
 
-            results = model(img, exist_ok=True, device=device)
-            detections = []
-            
-            with app.app_context():
-                for result in results:  # Iterate over results
-                    for cls, conf, bbox in zip(result.boxes.cls, result.boxes.conf, result.boxes.xyxy):
-                        if float(conf) > current_app.config["CONF_SCORE"]:
-                            detections.append({
-                                'label': current_app.config["LABELS_KOREAN"].get(int(cls), '알 수 없는 라벨'),
-                                'confidence': float(conf),
-                                'prohibited_dates': current_app.config["PROHIBITED_DATES"].get(
-                                                    current_app.config["LABELS_KOREAN"].get(int(cls), ''), ''),
-                                'bbox': bbox.tolist()
-                            })
-                        
-            detections.sort(key=lambda x: x['confidence'], reverse=True)
-            
-            # 검출 여부에 따라 if-else
-            if detections:
-                top_fish = detections[0]['label']
-                try:
-                    assistant_request_id = assistant_talk_request(f"{top_fish}")
-                
-                except Exception as e:
-                    print(f"assistant_request_id 호출 실패 : {e}")
-                    assistant_request_id = None
+        # 이미지 최적화
+        try:
+            img = optimize_image(img)
+        except:
+            return error_response("요청 파일을 처리할 수 없습니다",
+                                "Bad Request",
+                                400)
 
+        results = model(img, exist_ok=True, device=device)
+        detections = []
+        
+        with app.app_context():
+            for result in results:  # Iterate over results
+                for cls, conf, bbox in zip(result.boxes.cls, result.boxes.conf, result.boxes.xyxy):
+                    if float(conf) > current_app.config["CONF_SCORE"]:
+                        detections.append({
+                            'label': current_app.config["LABELS_KOREAN"].get(int(cls), '알 수 없는 라벨'),
+                            'confidence': float(conf),
+                            'prohibited_dates': current_app.config["PROHIBITED_DATES"].get(
+                                                current_app.config["LABELS_KOREAN"].get(int(cls), ''), ''),
+                            'bbox': bbox.tolist()
+                        })
+                    
+        detections.sort(key=lambda x: x['confidence'], reverse=True)
+            
+        # 검출 여부에 따라 if-else
+        if detections:
+            top_fish = detections[0]['label']
+            try:
+                assistant_request_id = assistant_talk_request(f"{top_fish}")
+            
+            except Exception as e:
+                print(f"assistant_request_id 호출 실패 : {e}")
+                assistant_request_id = None
+
+        else:
+            if not results[0].boxes.cls.size(0) :
+                return error_response("물고기를 감지할 수 없습니다.",
+                                        "Unprocessable Entity",
+                                        422)
             else:
-                if not results[0].boxes.cls.size(0) :
-                    return error_response("물고기를 감지할 수 없습니다.",
-                                          "Unprocessable Entity",
-                                          422)
-                else:
-                    return error_response("물고기를 감지할 수 없습니다.",
-                                          "No content",
-                                          204)
-
+                return error_response("물고기를 감지할 수 없습니다.",
+                                        "No content",
+                                        204)
+        try:
             # 결과 DB 저장
             session = Session()
             
@@ -309,7 +308,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
         
-    @app.route('/predict/chat', methods=['POST'])
+    @app.route('/api/predict/chat', methods=['POST'])
     def assistant_talk_result():
         thread_id = request.form.get('thread_id')
         run_id = request.form.get('run_id')
@@ -338,7 +337,7 @@ def set_route(app: Flask, model, device):
                                   "Internal server error",
                                   500)
 
-    @app.route('/profile', methods=['GET', 'PUT'])
+    @app.route('/api/profile', methods=['GET', 'PUT'])
     @token_required
     def profile(user_id):
         session = Session()
@@ -365,8 +364,9 @@ def set_route(app: Flask, model, device):
                 return success_response("요청이 성공적으로 처리되었습니다.",
                                         user_data)
             except Exception as e:
-                return error_response(f"서버 오류: {str(e)}", 500)
-                
+                return error_response("요청 진행 중 오류가 발생하였습니다.",
+                                      "Internal Server Error",
+                                      500) 
             finally:
                 session.close()
         
@@ -384,7 +384,8 @@ def set_route(app: Flask, model, device):
             try:
                 if data.get('current_password') and data.get('new_password'):
                     if not check_password_hash(current_user.password_hash, data['current_password']):
-                        return error_response("입력된 비밀번호가 맞지 않습니다.", 
+                        return error_response("현재 비밀번호가 일치하지 않습니다.",
+                                              "Bad Request",
                                               400)
                     
                     current_user.password_hash = generate_password_hash(data['new_password'])
@@ -444,7 +445,7 @@ def set_route(app: Flask, model, device):
     #         session.close()
             
 
-    @app.route('/catches', methods=['POST'])
+    @app.route('/api/catches', methods=['POST'])
     @token_required
     def create_catch(user_id):
         data = request.get_json()
@@ -483,7 +484,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches', methods=['GET'])
+    @app.route('/api/catches', methods=['GET'])
     @token_required
     def get_catches(user_id):
         session = Session()
@@ -517,7 +518,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches/<int:catch_id>', methods=['PUT'])
+    @app.route('/api/catches/<int:catch_id>', methods=['PUT'])
     @token_required
     def update_catch(user_id, catch_id):
         data = request.get_json()
@@ -600,7 +601,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/catches/<int:catch_id>', methods=['DELETE'])
+    @app.route('/api/catches/<int:catch_id>', methods=['DELETE'])
     @token_required
     def delete_catch(user_id, catch_id):
         session = Session()
@@ -632,7 +633,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
 
-    @app.route('/uploads/<path:filename>', methods=['GET', 'POST'])
+    @app.route('/api/uploads/<path:filename>', methods=['GET', 'POST'])
     def uploaded_file(filename):
         response = send_from_directory('uploads', filename)
         # 캐시 컨트롤 헤더 추가
@@ -640,7 +641,7 @@ def set_route(app: Flask, model, device):
         response.headers['Vary'] = 'Accept-Encoding'
         return response
 
-    @app.route('/predict/save', methods=['GET', 'POST'])
+    @app.route('/api/predict/save', methods=['GET', 'POST'])
     @token_required
     def get_detections(user_id):
         imageUrl = request.args.get('imageUrl')
@@ -736,7 +737,7 @@ def set_route(app: Flask, model, device):
 
         
     # Endpoint to handle avatar upload
-    @app.route('/profile/avatar', methods=['POST'])
+    @app.route('/api/profile/avatar', methods=['POST'])
     @token_required
     def upload_avatar(user_id):
         # Check request result 

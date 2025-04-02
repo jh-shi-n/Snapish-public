@@ -37,7 +37,7 @@
             <div class="flex space-x-2 py-1">
               <div v-for="catchItem in displayedCatches" :key="catchItem.id"
                 class="bg-white p-4 rounded-xl shadow-lg flex-shrink-0 w-72 transition-all duration-300 hover:shadow-xl hover:scale-105">
-                <img :src="`${BACKEND_BASE_URL}/uploads/${catchItem.imageUrl}`" 
+                <img :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
                   alt="Catch Image"
                   class="w-full h-48 object-cover rounded-lg mb-3 cursor-pointer"
                   @click="openImagePopup(catchItem.imageUrl)" />
@@ -175,7 +175,7 @@ const popupImageUrl = ref('');
 const displayedCatches = ref([]);
 
 function openImagePopup(imageUrl) {
-  popupImageUrl.value = `${BACKEND_BASE_URL}/uploads/${imageUrl}`;
+  popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
   isImagePopupVisible.value = true;
 }
 
