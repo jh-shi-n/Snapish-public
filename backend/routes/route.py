@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from werkzeug.utils import secure_filename
 from PIL import Image
 from werkzeug.security import generate_password_hash, check_password_hash
-from flask import Flask, request, jsonify, send_from_directory, current_app
+from flask import Flask, request, jsonify, send_from_directory, current_app, make_response
 from sqlalchemy import text, func
 import os
 import logging
@@ -135,27 +135,44 @@ def set_route(app: Flask, model, device):
 
             if user and check_password_hash(user.password_hash, password):
                 # 토큰 생성
-                payload = {
+                access_payload = {
                     'user_id': user.user_id,
-                    'exp': datetime.now() + timedelta(hours=24)  # 수정된 부분
+                    'exp': datetime.now() + timedelta(minutes=30)  # 수정된 부분
                 }
-                token = jwt.encode(payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+                access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+                
+                refresh_payload = {
+                    'user_id': user.user_id,
+                    'exp': datetime.now() + timedelta(days=7)  # 수정된 부분
+                }
+                refresh_token = jwt.encode(refresh_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
 
-                success_login_data = {'message': '로그인 성공',
-                                'token': token,
-                                'user': {
-                                    'user_id': user.user_id,
-                                    'username': user.username,
-                                    'email': user.email,
-                                    # 필요한 사용자 정보 추가
-                                }}
+                # 응답 데이터 구성
+                success_login_data = {
+                    'message': '로그인 성공',
+                    'token': access_token,
+                    'user': {
+                        'user_id': user.user_id,
+                        'username': user.username,
+                        'email': user.email,
+                    }
+                }
 
-                return success_response("요청이 성공적으로 처리되었습니다",
-                                        success_login_data)
+                # Refresh Token을 HttpOnly 쿠키로 설정
+                response = make_response(success_response("요청이 성공적으로 처리되었습니다", success_login_data))
+                response.set_cookie(
+                    "refresh_token",
+                    refresh_token,
+                    httponly=True,  # JavaScript 접근 차단
+                    secure=True,  # HTTPS에서만 전송 (개발 시 False, 배포 시 True)
+                    samesite="Strict"  # CSRF 방지 (Strict / Lax / None)
+                )
+                return response
+        
             else:
                 return error_response("로그인 실패 : 잘못된 아이디나 비밀번호입니다.",
-                                      "Unauthorized",
-                                      401)
+                                        "Unauthorized",
+                                        401)
         except Exception as e:
             return error_response("요청 진행 중 오류가 발생하였습니다.",
                                 'Internal Server Error', 
