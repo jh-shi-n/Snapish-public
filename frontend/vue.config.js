@@ -12,6 +12,11 @@ module.exports = {
         ws: false,
       },
     },
+    client: {
+      overlay: true,
+      // 웹소켓 설정
+      webSocketURL: { hostname: undefined, pathname: undefined, port: '0' },
+    },
   },
   configureWebpack: {
     plugins: [
