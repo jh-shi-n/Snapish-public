@@ -71,7 +71,7 @@
               <div class="flex gap-4">
                 <div class="w-24 h-24 bg-gray-200 rounded-lg overflow-hidden flex-shrink-0">
                   <img 
-                    :src="getImageUrl(issue.images[0])" 
+                    :src="getPostImageUrl(issue.images[0])" 
                     :alt="issue.title"
                     class="w-full h-full object-cover transition-transform duration-300 hover:scale-110"
                     @error="$event.target.src = DEFAULT_IMAGE"
@@ -143,9 +143,9 @@ const loading = ref(true);
 const isLoadingCatches = ref(false);
 const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
-const getImageUrl = (url) => {
+const getPostImageUrl = (url) => {
   if (!url) return DEFAULT_IMAGE;
-  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}/${url}`;
+  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}${url}`;
 };
 
 onMounted(async () => {
