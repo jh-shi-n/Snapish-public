@@ -15,7 +15,7 @@
               <div class="flex items-center space-x-4">
                 <div class="relative">
                   <img 
-                    :src="getImageUrl(post.avatar)" 
+                    :src="getAvatarImageUrl(post.avatar)" 
                     alt="User avatar" 
                     class="w-12 h-12 rounded-full object-cover border-2 border-white shadow-md"
                   >
@@ -197,7 +197,7 @@
                   class="flex items-start space-x-3 group"
                 >
                   <img 
-                    :src="getImageUrl(comment.avatar)" 
+                    :src="getAvatarImageUrl(comment.avatar)" 
                     alt="User avatar" 
                     class="w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm"
                   >
@@ -459,10 +459,11 @@ export default {
       }
     }
 
-    const getImageUrl = (url) => {
+    const getAvatarImageUrl = (url) => {
       if (!url) return DEFAULT_AVATAR
+      if (url.startsWith('/uploads')) return `/api${url}`
       if (url.startsWith('data:')) return url
-      return url
+      return `${url}`
     }
 
     const onImageLoad = (event) => {
@@ -550,7 +551,7 @@ export default {
       formatDate,
       confirmDelete,
       sharePost,
-      getImageUrl,
+      getAvatarImageUrl,
       onImageLoad,
       setImageIndex,
       handleTouchStart,

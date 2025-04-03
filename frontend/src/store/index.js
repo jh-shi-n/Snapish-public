@@ -120,8 +120,6 @@ export default createStore({
   },
   actions: {
     async fetchMulddaeInfo({ commit, state }) {
-
-      console.log("vuex : fetchMulddae action triggered.");
       state.isFetching = true;
       commit("setLoading", true);
 
@@ -137,21 +135,10 @@ export default createStore({
         const isExpired = cachedTimestamp && (now.getTime() - parseInt(cachedTimestamp) > MAX_AGE);
 
         if (cachedMulddae !== "null" && cachedDate === today && !isExpired) {
-          console.log("success : Loaded mulddae from localStorage.");
           commit("setMulddae", JSON.parse(cachedMulddae));
         } else {
-          if (!cachedDate) {
-            console.log(
-              "info : mulddaeDate is not found in localStorage, fetching new data."
-            );
-          }
-          if (cachedDate !== today) {
-            console.log(
-              "info : Cached date is different from today, fetching new data."
-            );
-          }
-          if (!cachedMulddae == "null") {
-            console.log("info : CachedMulddae is corrupted, fetching new data.");
+          if (!cachedDate || cachedDate !== today || cachedMulddae === "null") {
+            console.log("info : Fetching new tide-cycle data.");
           }
 
           // Call API Endpoint
@@ -165,7 +152,7 @@ export default createStore({
 
         const previousDate = cachedDate ? new Date(cachedDate) : null;
         if (previousDate && now.getDate() !== previousDate.getDate()) {
-          console.log("info : Cached mulddae expired, clearing old data.");
+          console.log("info : Fetching new tide-cycle data.");
           localStorage.removeItem("mulddae");
           localStorage.removeItem("mulddaeDate");
         }
