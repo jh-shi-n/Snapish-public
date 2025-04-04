@@ -325,7 +325,6 @@ onMounted(async () => {
 
   // 기본 데이터 초기화
   imageUrl.value = route.query.imageUrl || '';
-  imageBase64.value = route.query.imageBase64 ? decodeURIComponent(route.query.imageBase64) : '';
 
   // 실제 이미지 로딩만 loading 상태로 관리
   const img = new Image();
@@ -343,6 +342,8 @@ onMounted(async () => {
   // ChatGPT 응답은 별도로 실행
   fetchAssistantResponse();
 
+  await fetchDetections();
+
   // 다른 데이터 로딩은 별도로 처리
   try {
     // 디텍션 데이터 가져오기 (loading 상태와 무관)
@@ -350,7 +351,7 @@ onMounted(async () => {
     
     // 인증된 사용자인 경우 추가 작업
     if (store.state.isAuthenticated) {
-      await store.dispatch('fetchInitialData');
+      await store.dispatch('fetchLoginUserData');
       try {
         const consentStatus = await store.dispatch('checkConsent');
         if (!consentStatus.hasConsent) {
