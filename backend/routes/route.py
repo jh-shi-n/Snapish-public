@@ -137,16 +137,19 @@ def set_route(app: Flask, model, device):
                 # 토큰 생성
                 access_payload = {
                     'user_id': user.user_id,
-                    'exp': datetime.now() + timedelta(minutes=30)  # 수정된 부분
+                    'exp': datetime.utcnow() + timedelta(minutes=1)
                 }
                 access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
                 
                 refresh_payload = {
                     'user_id': user.user_id,
-                    'exp': datetime.now() + timedelta(days=7)  # 수정된 부분
+                    'exp': datetime.utcnow() + timedelta(days=7)
                 }
                 refresh_token = jwt.encode(refresh_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
-
+                
+                print(datetime.utcnow())
+                print(access_token)
+                print(refresh_token)
                 # 응답 데이터 구성
                 success_login_data = {
                     'message': '로그인 성공',
@@ -180,6 +183,51 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
             
+    @app.route('/api/refresh', methods=['POST'])
+    def refresh_token():
+        session = Session()
+        try:
+            refresh_token = request.cookies.get('refresh_token')
+
+            if not refresh_token:
+                return error_response("Refresh Token이 없습니다.", "Unauthorized", 401)
+
+            try:
+                decoded_token = jwt.decode(refresh_token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
+                user_id = decoded_token.get("user_id")
+            except jwt.ExpiredSignatureError:
+                return error_response("Refresh Token이 만료되었습니다.", "Unauthorized", 401)
+            except jwt.InvalidTokenError:
+                return error_response("유효하지 않은 Refresh Token입니다.", "Unauthorized", 401)
+
+            user = session.query(User).filter_by(user_id=user_id).first()
+            if not user:
+                return error_response("사용자를 찾을 수 없습니다.", "Unauthorized", 401)
+
+            new_access_token = jwt.encode(
+                {"user_id": user.user_id, "exp": datetime.utcnow() + timedelta(minutes=30)},
+                current_app.config["SECRET_KEY"],
+                algorithm="HS256"
+            )
+
+            success_data = {
+                "access_token": new_access_token,
+                'user': {
+                        'user_id': user.user_id,
+                        'username': user.username,
+                        'email': user.email,
+                    }
+            }
+            return success_response("Access Token이 재발급되었습니다.", 
+                                    success_data)
+
+        except Exception as e:
+            return error_response("서버 오류 발생", 
+                                  "Internal Server Error", 
+                                  500)
+
+        finally:
+            session.close()
 
 
     # predict API
