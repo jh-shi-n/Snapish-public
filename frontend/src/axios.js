@@ -2,7 +2,8 @@ import axios from "axios";
 import store from "@/store/index.js";
 
 const baseUrl = process.env.VUE_APP_BASE_URL;
-const TARGET_FUNCTIONS = ["/A", "/B", "/C"];
+const TARGET_FUNCTIONS = ["/api/predict", '/api/catches', '/api/profile'];
+const IMAGE_UPLOAD_APIS = ["/api/posts"]
 
 const instance = axios.create({
   baseURL: baseUrl, // Ensure this matches your backend's base URL
@@ -40,15 +41,18 @@ export const compressImage = async (file, maxWidth = 1024) => {
   });
 };
 
-// 이미지 업로드 전 압축 처리
+// Optimization Image before upload
 instance.interceptors.request.use(async (config) => {
-  if (config.data instanceof FormData && config.data.get('image')) {
-    const file = config.data.get('image');
-    if (file.type.startsWith('image/')) {
-      const compressedFile = await compressImage(file);
-      config.data.set('image', compressedFile);
-    }
+  if (!(config.data instanceof FormData)) return config;
+
+  const file = config.data.get("image");
+  if (!file || !file.type.startsWith("image/")) return config;
+
+  if (IMAGE_UPLOAD_APIS.some((endpoint) => config.url.includes(endpoint))) {
+    const compressedFile = await compressImage(file);
+    config.data.set("image", compressedFile);
   }
+
   return config;
 });
 
@@ -66,12 +70,12 @@ instance.interceptors.request.use(
   }
 );
 
+// Add a response interceptor to handle token expiration
 instance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    // 🔹 특정 함수(A, B, C)에 대해서만 실행
     if (
       error.response &&
       error.response.status === 401 &&
