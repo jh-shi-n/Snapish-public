@@ -88,6 +88,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
+import { ensureTokenValidity } from '../services/tokenValid.js';
 import { 
     Edit, 
     LogOut, 
@@ -97,7 +98,7 @@ import {
     BookOpen, 
     Users 
 } from 'lucide-vue-next';
-import axios from 'axios';
+import axios from '@/axios.js';
 
 const baseUrl = process.env.VUE_APP_BASE_URL;
 
@@ -123,12 +124,12 @@ const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
 onMounted(async () => {
     if (isAuthenticated.value) {
-        await Promise.all([
-            store.dispatch('fetchUserProfile'),
-            store.dispatch('fetchCatches'),
-            store.dispatch('fetchServices'),
-        ]);
+        await ensureTokenValidity();
+        console.log("Token is valid");
+    } else {
+      router.push("/login");
     }
+    await store.dispatch("fetchLoginUserData");
 });
 
 const logout = () => {
