@@ -183,26 +183,52 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
             
-    @app.route('/api/refresh', methods=['POST'])
+    @app.route("/api/auth/check-token", methods=["GET"])
+    def check_token():
+        token = request.headers.get("Authorization", "").split("Bearer ")[-1]
+
+        if not token:
+            return jsonify({"valid": False}), 200
+
+        try:
+            decoded = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
+            exp_time = datetime.fromtimestamp(decoded["exp"])
+            if exp_time < datetime.utcnow():
+                return jsonify({"valid": False}), 200  # 만료됨
+            return jsonify({"valid": True}), 200  # 유효함
+        except jwt.ExpiredSignatureError:
+            return jsonify({"valid": False}), 200  # 만료됨
+        except jwt.DecodeError:
+            return jsonify({"valid": False}), 200  # 잘못된 토큰
+            
+    @app.route('/api/auth/refresh', methods=['POST'])
     def refresh_token():
         session = Session()
         try:
             refresh_token = request.cookies.get('refresh_token')
 
             if not refresh_token:
-                return error_response("Refresh Token이 없습니다.", "Unauthorized", 401)
+                return error_response("Refresh Token이 없습니다.", 
+                                      "Unauthorized", 
+                                      401)
 
             try:
                 decoded_token = jwt.decode(refresh_token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
                 user_id = decoded_token.get("user_id")
             except jwt.ExpiredSignatureError:
-                return error_response("Refresh Token이 만료되었습니다.", "Unauthorized", 401)
+                return error_response("Refresh Token이 만료되었습니다.", 
+                                      "Unauthorized", 
+                                      401)
             except jwt.InvalidTokenError:
-                return error_response("유효하지 않은 Refresh Token입니다.", "Unauthorized", 401)
+                return error_response("유효하지 않은 Refresh Token입니다.", 
+                                      "Unauthorized", 
+                                      401)
 
             user = session.query(User).filter_by(user_id=user_id).first()
             if not user:
-                return error_response("사용자를 찾을 수 없습니다.", "Unauthorized", 401)
+                return error_response("사용자를 찾을 수 없습니다.", 
+                                      "Unauthorized", 
+                                      401)
 
             new_access_token = jwt.encode(
                 {"user_id": user.user_id, "exp": datetime.utcnow() + timedelta(minutes=30)},
@@ -210,6 +236,8 @@ def set_route(app: Flask, model, device):
                 algorithm="HS256"
             )
 
+            print("refreshed token!")
+            
             success_data = {
                 "access_token": new_access_token,
                 'user': {
@@ -228,7 +256,6 @@ def set_route(app: Flask, model, device):
 
         finally:
             session.close()
-
 
     # predict API
     @app.route('/api/predict', methods=['POST'])
