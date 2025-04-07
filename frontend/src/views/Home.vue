@@ -132,6 +132,7 @@ import {
 } from 'lucide-vue-next'
 import { onMounted, computed, ref, watch, onUnmounted } from "vue";
 import { useStore } from "vuex";
+import { ensureTokenValidity } from '../services/tokenValid.js';
 import MulddaeWidget from '../components/MulddaeWidget.vue';
 import axios from 'axios';
 
@@ -151,15 +152,22 @@ const getPostImageUrl = (url) => {
 onMounted(async () => {
   try {
     loading.value = true;
-    await store.dispatch('fetchInitialData');
+
+    if (isAuthenticated.value) {
+      ensureTokenValidity();
+    } else {
+      await store.dispatch("fetchPublicData");
+    }
+
     if (isAuthenticated.value && catches.value.length > 0) {
       updateDisplayedCatches();
       startAutoSlide();
     }
-    const response = await axios.get('/api/posts/top');
+
+    const response = await axios.get("/api/posts/top");
     hotIssues.value = response.data.data;
   } catch (error) {
-    console.error('Error:', error);
+    console.error("Error:", error);
   } finally {
     loading.value = false;
   }

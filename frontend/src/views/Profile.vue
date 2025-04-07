@@ -88,6 +88,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
+import { ensureTokenValidity } from '../services/tokenValid.js';
 import { 
     Edit, 
     LogOut, 
@@ -97,7 +98,7 @@ import {
     BookOpen, 
     Users 
 } from 'lucide-vue-next';
-import axios from 'axios';
+import axios from '@/axios.js';
 
 const baseUrl = process.env.VUE_APP_BASE_URL;
 
@@ -118,22 +119,21 @@ const stats = computed(() => {
     };
 });
 const services = computed(() => store.getters.services);
-
 const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
 onMounted(async () => {
     if (isAuthenticated.value) {
-        await Promise.all([
-            store.dispatch('fetchUserProfile'),
-            store.dispatch('fetchCatches'),
-            store.dispatch('fetchServices'),
-        ]);
+        await ensureTokenValidity();
+    } else {
+        console.log("Token is not valid");
+        alert("토큰이 만료되었습니다. 다시 로그인 해주세요.");
+        store.dispatch('logout');
+        router.push("/login");
     }
+    await store.dispatch("fetchLoginUserData");
 });
 
 const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('avatar');
     store.dispatch('logout');
     router.push('/login');
 };

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from werkzeug.utils import secure_filename
 from PIL import Image
 from werkzeug.security import generate_password_hash, check_password_hash
-from flask import Flask, request, jsonify, send_from_directory, current_app
+from flask import Flask, request, jsonify, send_from_directory, current_app, make_response
 from sqlalchemy import text, func
 import os
 import logging
@@ -135,27 +135,47 @@ def set_route(app: Flask, model, device):
 
             if user and check_password_hash(user.password_hash, password):
                 # 토큰 생성
-                payload = {
+                access_payload = {
                     'user_id': user.user_id,
-                    'exp': datetime.now() + timedelta(hours=24)  # 수정된 부분
+                    'exp': datetime.utcnow() + timedelta(minutes=30)
                 }
-                token = jwt.encode(payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+                access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+                
+                refresh_payload = {
+                    'user_id': user.user_id,
+                    'exp': datetime.utcnow() + timedelta(days=7)
+                }
+                refresh_token = jwt.encode(refresh_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+                
+                print(datetime.utcnow())
+                print(access_token)
+                print(refresh_token)
+                # 응답 데이터 구성
+                success_login_data = {
+                    'message': '로그인 성공',
+                    'token': access_token,
+                    'user': {
+                        'user_id': user.user_id,
+                        'username': user.username,
+                        'email': user.email,
+                    }
+                }
 
-                success_login_data = {'message': '로그인 성공',
-                                'token': token,
-                                'user': {
-                                    'user_id': user.user_id,
-                                    'username': user.username,
-                                    'email': user.email,
-                                    # 필요한 사용자 정보 추가
-                                }}
-
-                return success_response("요청이 성공적으로 처리되었습니다",
-                                        success_login_data)
+                # Refresh Token을 HttpOnly 쿠키로 설정
+                response = make_response(success_response("요청이 성공적으로 처리되었습니다", success_login_data))
+                response.set_cookie(
+                    "refresh_token",
+                    refresh_token,
+                    httponly=True,  # JavaScript 접근 차단
+                    secure=True,  # HTTPS에서만 전송 (개발 시 False, 배포 시 True)
+                    samesite="Strict"  # CSRF 방지 (Strict / Lax / None)
+                )
+                return response
+        
             else:
                 return error_response("로그인 실패 : 잘못된 아이디나 비밀번호입니다.",
-                                      "Unauthorized",
-                                      401)
+                                        "Unauthorized",
+                                        401)
         except Exception as e:
             return error_response("요청 진행 중 오류가 발생하였습니다.",
                                 'Internal Server Error', 
@@ -163,7 +183,77 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
             
+    @app.route("/api/auth/token", methods=["GET"])
+    def check_token():
+        token = request.headers.get("Authorization", "").split("Bearer ")[-1]
 
+        if not token:
+            return jsonify({"valid": False}), 200
+
+        try:
+            decoded = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
+            exp_time = datetime.fromtimestamp(decoded["exp"])
+            if exp_time < datetime.utcnow():
+                return jsonify({"valid": False}), 200  # 만료됨
+            return jsonify({"valid": True}), 200  # 유효함
+        except jwt.ExpiredSignatureError:
+            return jsonify({"valid": False}), 200  # 만료됨
+        except jwt.DecodeError:
+            return jsonify({"valid": False}), 200  # 잘못된 토큰
+            
+    @app.route('/api/auth/token/refresh', methods=['POST'])
+    def refresh_token():
+        session = Session()
+        try:
+            refresh_token = request.cookies.get('refresh_token')
+
+            if not refresh_token:
+                return error_response("Refresh Token이 없습니다.", 
+                                      "Unauthorized", 
+                                      401)
+
+            try:
+                decoded_token = jwt.decode(refresh_token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
+                user_id = decoded_token.get("user_id")
+            except jwt.ExpiredSignatureError:
+                return error_response("Refresh Token이 만료되었습니다.", 
+                                      "Unauthorized", 
+                                      401)
+            except jwt.InvalidTokenError:
+                return error_response("유효하지 않은 Refresh Token입니다.", 
+                                      "Unauthorized", 
+                                      401)
+
+            user = session.query(User).filter_by(user_id=user_id).first()
+            if not user:
+                return error_response("사용자를 찾을 수 없습니다.", 
+                                      "Unauthorized", 
+                                      401)
+
+            new_access_token = jwt.encode(
+                {"user_id": user.user_id, "exp": datetime.utcnow() + timedelta(minutes=1)},
+                current_app.config["SECRET_KEY"],
+                algorithm="HS256"
+            )
+
+            success_data = {
+                "access_token": new_access_token,
+                'user': {
+                        'user_id': user.user_id,
+                        'username': user.username,
+                        'email': user.email,
+                    }
+            }
+            return success_response("Access Token이 재발급되었습니다.", 
+                                    success_data)
+
+        except Exception as e:
+            return error_response("서버 오류 발생", 
+                                  "Internal Server Error", 
+                                  500)
+
+        finally:
+            session.close()
 
     # predict API
     @app.route('/api/predict', methods=['POST'])
@@ -969,7 +1059,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
     # 서비스 목록 API 추가
-    @app.route('/api/services', methods=['GET', 'POST'])
+    @app.route('/api/services', methods=['GET'])
     def get_services():
         # 기본 서비스 목록 반환
         services = [
@@ -997,7 +1087,6 @@ def set_route(app: Flask, model, device):
                 "icon": "/icons/community.png",
                 "route": "/community"
             },
-            # 추가 서비스들...
         ]
         return success_response("요청이 성공적으로 처리되었습니다.",
                                 services)

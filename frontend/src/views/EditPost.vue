@@ -131,6 +131,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useStore } from 'vuex'
 import { X, Save, Trash2, ImagePlus } from 'lucide-vue-next'
+import { ensureTokenValidity } from '../services/tokenValid.js';
 
 export default {
   name: 'EditPost',
@@ -312,6 +313,11 @@ export default {
     }
 
     onMounted(() => {
+      if (store.state.isAuthenticated) {
+        ensureTokenValidity();
+      } else {
+        router.push('/login')
+      }
       fetchPost()
     })
 

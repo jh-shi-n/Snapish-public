@@ -206,6 +206,29 @@ export default createStore({
         throw error;
       }
     },
+    // Authentication actions
+    async refreshAccessToken({ state, commit }) {
+      try {
+        const response = await axios.post("/api/auth/token/refresh", 
+                                          { username : state.user.username },
+                                          { withCredentials: true }
+                                        );
+        const { access_token, user } = response.data.data;
+
+        // 저장소와 로컬 스토리지 업데이트
+        localStorage.setItem("token", access_token);
+        localStorage.setItem("user", JSON.stringify(user));
+
+        commit("setAuth", {
+          isAuthenticated: true,
+          user: user,
+          token: access_token,
+        });
+      } catch (error) {
+        console.error("Refresh Token Error:", error);
+        throw error;
+      }
+    },
     async signup(_, { username, email, password }) {
       try {
         await axios.post("/api/signup", { username, email, password });
@@ -369,7 +392,17 @@ export default createStore({
     updateUser({ commit }, userData) {
       commit('SET_USER', userData);
     },
-    async fetchInitialData({ dispatch }) {
+    async fetchPublicData({ dispatch }) {
+      try {
+        await Promise.all([
+          dispatch('fetchMulddaeInfo'),
+          dispatch('fetchHotIssues')
+        ]);
+      } catch (error) {
+        console.error('Error fetching public data:', error);
+      }
+    },
+    async fetchLoginUserData({ dispatch }) {
       try {
         await Promise.all([
           dispatch('fetchMulddaeInfo'),
@@ -380,6 +413,18 @@ export default createStore({
         console.error('Error fetching initial data:', error);
       }
     },
+    // },
+    // async fetchRefreshToken({ dispatch }) {
+    //   try {
+    //     await Promise.all([
+    //       dispatch('fetchMulddaeInfo'),
+    //       dispatch('fetchCatches'),
+    //       dispatch('fetchHotIssues')
+    //     ]);
+    //   } catch (error) {
+    //     console.error('Error fetching initial data:', error);
+    //   }
+    // },
     async checkConsent({ commit }) {
       try {
           const response = await axios.get('/api/consent/check', {
