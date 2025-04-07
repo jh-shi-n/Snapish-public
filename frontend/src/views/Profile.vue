@@ -119,22 +119,21 @@ const stats = computed(() => {
     };
 });
 const services = computed(() => store.getters.services);
-
 const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
 onMounted(async () => {
     if (isAuthenticated.value) {
         await ensureTokenValidity();
-        console.log("Token is valid");
     } else {
-      router.push("/login");
+        console.log("Token is not valid");
+        alert("토큰이 만료되었습니다. 다시 로그인 해주세요.");
+        store.dispatch('logout');
+        router.push("/login");
     }
     await store.dispatch("fetchLoginUserData");
 });
 
 const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('avatar');
     store.dispatch('logout');
     router.push('/login');
 };

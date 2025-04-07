@@ -38,13 +38,15 @@ const error = ref(null);
 const router = useRouter();
 const store = useStore();
 
+// Login -> Get User Profile -> Get Favorites -> route profile page
 const login = async () => {
     try {
         await store.dispatch('login', {
             username: username.value,
             password: password.value,
         });
-        await store.dispatch('fetchUserProfile'); // Fetch latest user profile
+        await store.dispatch('fetchUserProfile');
+        await store.dispatch("fetchServices")
         router.push('/profile');
     } catch (err) {
         error.value = err.response?.data?.message || '로그인 실패';
