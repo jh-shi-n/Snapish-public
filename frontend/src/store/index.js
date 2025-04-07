@@ -209,7 +209,7 @@ export default createStore({
     // Authentication actions
     async refreshAccessToken({ state, commit }) {
       try {
-        const response = await axios.post("/api/auth/refresh", 
+        const response = await axios.post("/api/auth/token/refresh", 
                                           { username : state.user.username },
                                           { withCredentials: true }
                                         );

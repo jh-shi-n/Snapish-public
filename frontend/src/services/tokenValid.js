@@ -3,7 +3,7 @@ import store from "@/store/index.js"
 
 export async function ensureTokenValidity() {
     try {
-      const response = await axios.get("/api/auth/check-token", {
+      const response = await axios.get("/api/auth/token", {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
   

@@ -137,7 +137,7 @@ def set_route(app: Flask, model, device):
                 # 토큰 생성
                 access_payload = {
                     'user_id': user.user_id,
-                    'exp': datetime.utcnow() + timedelta(minutes=1)
+                    'exp': datetime.utcnow() + timedelta(minutes=30)
                 }
                 access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
                 
@@ -183,7 +183,7 @@ def set_route(app: Flask, model, device):
         finally:
             session.close()
             
-    @app.route("/api/auth/check-token", methods=["GET"])
+    @app.route("/api/auth/token", methods=["GET"])
     def check_token():
         token = request.headers.get("Authorization", "").split("Bearer ")[-1]
 
@@ -201,7 +201,7 @@ def set_route(app: Flask, model, device):
         except jwt.DecodeError:
             return jsonify({"valid": False}), 200  # 잘못된 토큰
             
-    @app.route('/api/auth/refresh', methods=['POST'])
+    @app.route('/api/auth/token/refresh', methods=['POST'])
     def refresh_token():
         session = Session()
         try:
@@ -231,13 +231,11 @@ def set_route(app: Flask, model, device):
                                       401)
 
             new_access_token = jwt.encode(
-                {"user_id": user.user_id, "exp": datetime.utcnow() + timedelta(minutes=30)},
+                {"user_id": user.user_id, "exp": datetime.utcnow() + timedelta(minutes=1)},
                 current_app.config["SECRET_KEY"],
                 algorithm="HS256"
             )
 
-            print("refreshed token!")
-            
             success_data = {
                 "access_token": new_access_token,
                 'user': {
@@ -1061,7 +1059,7 @@ def set_route(app: Flask, model, device):
             session.close()
             
     # 서비스 목록 API 추가
-    @app.route('/api/services', methods=['GET', 'POST'])
+    @app.route('/api/services', methods=['GET'])
     def get_services():
         # 기본 서비스 목록 반환
         services = [
@@ -1089,7 +1087,6 @@ def set_route(app: Flask, model, device):
                 "icon": "/icons/community.png",
                 "route": "/community"
             },
-            # 추가 서비스들...
         ]
         return success_response("요청이 성공적으로 처리되었습니다.",
                                 services)
