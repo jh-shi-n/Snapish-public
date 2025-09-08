@@ -298,7 +298,7 @@ const fetchDetections = async () => {
   try {
     const token = localStorage.getItem('token');
     if (token && route.query.imageUrl) {
-      const response = await axios.get(`${baseUrl}/predict/save`, {
+      const response = await axios.get(`${baseUrl}/api/predict/save`, {
         params: {
           imageUrl: route.query.imageUrl,
         },
@@ -325,7 +325,6 @@ onMounted(async () => {
 
   // 기본 데이터 초기화
   imageUrl.value = route.query.imageUrl || '';
-  imageBase64.value = route.query.imageBase64 ? decodeURIComponent(route.query.imageBase64) : '';
 
   // 실제 이미지 로딩만 loading 상태로 관리
   const img = new Image();
@@ -343,6 +342,8 @@ onMounted(async () => {
   // ChatGPT 응답은 별도로 실행
   fetchAssistantResponse();
 
+  await fetchDetections();
+
   // 다른 데이터 로딩은 별도로 처리
   try {
     // 디텍션 데이터 가져오기 (loading 상태와 무관)
@@ -350,7 +351,7 @@ onMounted(async () => {
     
     // 인증된 사용자인 경우 추가 작업
     if (store.state.isAuthenticated) {
-      await store.dispatch('fetchInitialData');
+      await store.dispatch('fetchLoginUserData');
       try {
         const consentStatus = await store.dispatch('checkConsent');
         if (!consentStatus.hasConsent) {
@@ -447,7 +448,7 @@ const downloadPhotocard = () => {
 // 이미지 소스 계산
 const imageSource = computed(() => {
   if (imageUrl.value && store.state.isAuthenticated) {
-    return `${BACKEND_BASE_URL}/uploads/${imageUrl.value}`; // Authenticated users get the image from backend
+    return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`; // Authenticated users get the image from backend
   } else if (imageBase64.value) {
     return `data:image/jpeg;base64,${imageBase64.value}`; // Unauthenticated users get base64 image
   }

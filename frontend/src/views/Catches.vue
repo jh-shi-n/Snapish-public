@@ -53,7 +53,7 @@
                         <!-- 이미지 섹션 -->
                         <div class="relative aspect-[4/3] overflow-hidden bg-gray-100">
                             <img 
-                                :src="`${BACKEND_BASE_URL}/uploads/${catchItem.imageUrl}`" 
+                                :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
                                 alt="Catch Image"
                                 class="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform duration-300"
                                 @click="openImagePopup(catchItem.imageUrl)"
@@ -296,7 +296,7 @@ function loadMoreCatches() {
 
         try {
             const imagePromises = nextItems.map(item => 
-                preloadImage(`${BACKEND_BASE_URL}/uploads/${item.imageUrl}`)
+                preloadImage(`${BACKEND_BASE_URL}/api/uploads/${item.imageUrl}`)
             );
 
             await Promise.allSettled(imagePromises);
@@ -347,7 +347,7 @@ const handleFishDataSave = async (updatedData) => {
 };
 
 function openImagePopup(imageUrl) {
-    popupImageUrl.value = `${BACKEND_BASE_URL}/uploads/${imageUrl}`;
+    popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
     isImagePopupVisible.value = true;
 }
 

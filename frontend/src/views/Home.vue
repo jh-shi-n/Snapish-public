@@ -37,7 +37,7 @@
             <div class="flex space-x-2 py-1">
               <div v-for="catchItem in displayedCatches" :key="catchItem.id"
                 class="bg-white p-4 rounded-xl shadow-lg flex-shrink-0 w-72 transition-all duration-300 hover:shadow-xl hover:scale-105">
-                <img :src="`${BACKEND_BASE_URL}/uploads/${catchItem.imageUrl}`" 
+                <img :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
                   alt="Catch Image"
                   class="w-full h-48 object-cover rounded-lg mb-3 cursor-pointer"
                   @click="openImagePopup(catchItem.imageUrl)" />
@@ -71,7 +71,7 @@
               <div class="flex gap-4">
                 <div class="w-24 h-24 bg-gray-200 rounded-lg overflow-hidden flex-shrink-0">
                   <img 
-                    :src="getImageUrl(issue.images[0])" 
+                    :src="getPostImageUrl(issue.images[0])" 
                     :alt="issue.title"
                     class="w-full h-full object-cover transition-transform duration-300 hover:scale-110"
                     @error="$event.target.src = DEFAULT_IMAGE"
@@ -132,6 +132,7 @@ import {
 } from 'lucide-vue-next'
 import { onMounted, computed, ref, watch, onUnmounted } from "vue";
 import { useStore } from "vuex";
+import { ensureTokenValidity } from '../services/tokenValid.js';
 import MulddaeWidget from '../components/MulddaeWidget.vue';
 import axios from 'axios';
 
@@ -143,23 +144,30 @@ const loading = ref(true);
 const isLoadingCatches = ref(false);
 const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
-const getImageUrl = (url) => {
+const getPostImageUrl = (url) => {
   if (!url) return DEFAULT_IMAGE;
-  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}/${url}`;
+  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}${url}`;
 };
 
 onMounted(async () => {
   try {
     loading.value = true;
-    await store.dispatch('fetchInitialData');
+
+    if (isAuthenticated.value) {
+      ensureTokenValidity();
+    } else {
+      await store.dispatch("fetchPublicData");
+    }
+
     if (isAuthenticated.value && catches.value.length > 0) {
       updateDisplayedCatches();
       startAutoSlide();
     }
-    const response = await axios.get('/api/posts/top');
+
+    const response = await axios.get("/api/posts/top");
     hotIssues.value = response.data.data;
   } catch (error) {
-    console.error('Error:', error);
+    console.error("Error:", error);
   } finally {
     loading.value = false;
   }
@@ -175,7 +183,7 @@ const popupImageUrl = ref('');
 const displayedCatches = ref([]);
 
 function openImagePopup(imageUrl) {
-  popupImageUrl.value = `${BACKEND_BASE_URL}/uploads/${imageUrl}`;
+  popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
   isImagePopupVisible.value = true;
 }
 

@@ -1,8 +1,8 @@
 import axios from 'axios' 
 
 const baseUrl = process.env.VUE_APP_BASE_URL;
-const apiassistBaseUrl = `${baseUrl}/predict/chat`;
-const apipredictBaseUrl = `${baseUrl}/predict`
+const apiassistBaseUrl = `${baseUrl}/api/predict/chat`;
+const apipredictBaseUrl = `${baseUrl}/api/predict`
 
 // AI Predict Request
 export async function requestPredict(formdata, token=null) {
@@ -31,7 +31,7 @@ export async function requestPredict(formdata, token=null) {
       if (error.response){
         console.error("Error Predict:", error.response.status);
 
-      if ([422, 204, 405, 415, 400].includes(error.response.status)) { 
+      if ([422, 204, 405, 415, 400, 401].includes(error.response.status)) { 
         console.log(`Error Status: ${error.response.status}`);
         return { status: error.response.status, 
               data: error.response.data };

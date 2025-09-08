@@ -266,7 +266,7 @@ const shareResult = () => {
 // 이미지 소스 계산
 const imageSource = computed(() => {
   if (imageUrl.value && store.state.isAuthenticated) {
-    return `${BACKEND_BASE_URL}/uploads/${imageUrl.value}`;
+    return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`;
   } else if (imageBase64.value) {
     return `data:image/jpeg;base64,${imageBase64.value}`;
   }
@@ -279,7 +279,7 @@ const popupImageUrl = ref('');
 
 // 이미지 팝업 열기
 function openImagePopup(imageSrc) {
-  popupImageUrl.value = imageSrc.startsWith('http') ? imageSrc : `${BACKEND_BASE_URL}/uploads/${imageSrc}`;
+  popupImageUrl.value = imageSrc.startsWith('http') ? imageSrc : `${BACKEND_BASE_URL}/api/uploads/${imageSrc}`;
   isImagePopupVisible.value = true;
 }
 

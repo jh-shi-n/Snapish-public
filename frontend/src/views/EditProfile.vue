@@ -13,8 +13,11 @@
                 </div>
                 <div>
                     <label for="email" class="block text-gray-700">이메일</label>
-                    <input v-model="email" id="email" type="email" placeholder="이메일" required
-                        class="w-full mt-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500" />
+                    <strong>
+                        {{ email }}
+                    </strong>
+                    <!-- <input v-model="email" id="email" type="email" placeholder="이메일" required
+                        class="w-full mt-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500" /> -->
                 </div>
                 <!-- 비밀번호 변경 섹션 -->
                 <div class="border-t pt-6">
@@ -37,9 +40,6 @@
                             autocomplete="new-password"
                             class="w-full mt-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500" />
                     </div>
-                    <div v-if="passwordError" class="text-red-500 text-sm mt-2">
-                        {{ passwordError }}
-                    </div>
                 </div>
                 <!-- 비밀번호 강도 표시 -->
                 <div v-if="newPassword" class="mt-4">
@@ -52,6 +52,11 @@
                             class="h-2 rounded-full"></div>
                     </div>
                 </div>
+                
+                <div v-if="passwordError || errorMessage" class="text-red-500 text-sm mt-2">
+                    {{ errorMessage || passwordError }}
+                </div>
+
                 <!-- 저장 버튼 및 에러 메시지 -->
                 <button type="submit" :disabled="isLoading"
                     class="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-md transition duration-200 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed">
@@ -63,9 +68,6 @@
                     </svg>
                     <span v-else>저장</span>
                 </button>
-                <div v-if="errorMessage" class="text-red-500 text-sm text-center mt-2">
-                    {{ errorMessage }}
-                </div>
             </form>
         </div>
     </div>
@@ -78,7 +80,7 @@ import { computed } from 'vue';
 import { useStore } from 'vuex';
 
 const username = computed(() => store.state.user.username);
-const email = ref('');
+const email = computed(() => store.state.user.email);
 const currentPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
@@ -137,15 +139,43 @@ watch(newPassword, (val) => {
 });
 
 const handleEditProfile = async () => {
-    if ((newPassword.value || confirmPassword.value) && newPassword.value !== confirmPassword.value) {
-        passwordError.value = '새 비밀번호가 일치하지 않습니다.';
-        return;
-    } else {
-        passwordError.value = '';
-    }
-
     isLoading.value = true;
     errorMessage.value = '';
+    passwordError.value = ''; // 비밀번호 오류도 초기화
+
+
+    // 비밀번호 필드가 비어있을 경우 에러 메시지 처리
+    if (!currentPassword.value) {
+        errorMessage.value = '현재 비밀번호를 입력해 주세요.';
+        isLoading.value = false;
+        return;
+    }
+
+    if (!newPassword.value) {
+        errorMessage.value = '새 비밀번호를 입력해 주세요.';
+        isLoading.value = false;
+        return;
+    }
+
+    if (!confirmPassword.value) {
+        errorMessage.value = '비밀번호 확인을 입력해 주세요.';
+        isLoading.value = false;
+        return;
+    }
+
+    // 새 비밀번호 검사 (1) - 새 비밀번호 및 확인 text칸 체크
+    if ((newPassword.value || confirmPassword.value) && newPassword.value !== confirmPassword.value) {
+        passwordError.value = '새 비밀번호와 비밀번호 확인이 일치하지 않습니다.';
+        isLoading.value = false;
+        return;
+    }
+
+    // 새 비밀번호 검사 (2) - 이전 비밀번호와 새 비밀번호 여부 확인
+    if (newPassword.value === currentPassword.value) {
+        passwordError.value = '새 비밀번호가 이전 비밀번호와 동일합니다.';
+        isLoading.value = false;
+        return;
+    }
 
     try {
         const payload = {
@@ -160,6 +190,7 @@ const handleEditProfile = async () => {
 
         await store.dispatch('updateProfile', payload);
 
+        alert("비밀번호가 변경되었습니다.")
         router.push('/profile');
     } catch (error) {
         errorMessage.value = error.response?.data?.message || '프로필 수정에 실패했습니다.';
