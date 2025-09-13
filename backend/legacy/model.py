@@ -24,7 +24,6 @@ class User(Base):
     email = Column(String(100), unique=True)
     full_name = Column(String(100))
     age = Column(Integer)
-    preferred_font_size = Column(Enum('small', 'medium', 'large'), default='medium')
     avatar = Column(String(255), nullable=True)  # New field for avatar
     created_at = Column(DateTime, default=datetime.utcnow)
 
