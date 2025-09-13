@@ -8,16 +8,12 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv()
 
 class BaseConfig(object):
-    # Upload directory setup 
+    # Upload directory setup
     UPLOAD_FOLDER = 'uploads'
     AVATAR_UPLOAD_FOLDER = os.path.join(UPLOAD_FOLDER, 'avatars')
-    
+
     # Client-allowed extension setup
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}
-    
-    # Os environment
-    SECRET_KEY = os.getenv('SECRET_KEY')
-    DATABASE_URL = os.getenv('DATABASE_URL')
 
     # Initialize directory : upload folder
     @staticmethod
@@ -31,3 +27,10 @@ class BaseConfig(object):
     # AI model config
     os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
     CONF_SCORE = 0.5
+    
+    # Firebase settings
+    FIREBASE_CREDENTIALS_PATH = os.getenv('FIREBASE_CREDENTIALS_PATH')
+    FIREBASE_DATABASE_ID = 'snapish-test'
+    
+    # Os environment
+    SECRET_KEY = os.getenv('SECRET_KEY')
