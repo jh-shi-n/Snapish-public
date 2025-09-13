@@ -3,6 +3,7 @@ backend/app/data/*
 **/.env
 **/node_modules/*
 **/package-lock.json
+**/snapish-firebase-key.json
 
 # Cache Files
 __pycache__/*
