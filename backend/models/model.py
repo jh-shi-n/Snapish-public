@@ -88,6 +88,7 @@ class Catch(Base):
     user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
     location_id = Column(Integer, ForeignKey('Locations.location_id', ondelete='CASCADE'))
     species_id = Column(Integer, ForeignKey('FishSpecies.species_id', ondelete='SET NULL'))
+    task_id = Column(String(255), nullable=False)  # AI 처리 작업 ID
     catch_date = Column(DateTime, default=datetime.utcnow)
     fish_size_cm = Column(DECIMAL(5, 2))
     photo_url = Column(String(255))
