@@ -40,12 +40,9 @@ class FishSpecies(Base):
 
     species_id = Column(Integer, primary_key=True, autoincrement=False)
     name = Column(String(100), nullable=False)
-    type = Column(Enum('freshwater', 'saltwater'), nullable=False)
     is_prohibited = Column(Boolean, default=False)
     prohibited_season_start = Column(DateTime)
     prohibited_season_end = Column(DateTime)
-    seasonal_info = Column(String(255))
-    bait_recommendation = Column(String(255))
 
     catches = relationship('Catch', back_populates='species')
 
