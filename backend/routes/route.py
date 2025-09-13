@@ -22,7 +22,7 @@ from utils import allowed_file, optimize_image, get_full_url, success_response, 
 from models.model import (
     Session,
     User, Catch, AIConsent, CommunicationBoard, PostLike,
-    PostComment, FishingPlace, TidalObservation
+    PostComment, FishingPlace, TidalObservation, FishSpecies
 )
 
 def set_route(app: Flask, model, device):
@@ -265,12 +265,12 @@ def set_route(app: Flask, model, device):
             if file.filename == '':
                 return error_response("파일이 선택되지 않았습니다.",
                                         "Method Not Allowed",
-                                        405)   
+                                        405)
             # 파일 타입 검증
             if not allowed_file(file.filename):
                 return error_response("지원하지 않는 파일 형식입니다.",
                                         "Unsupported Media Type",
-                                        415)               
+                                        415)
             try:
                 img = Image.open(file.stream).convert('RGB')
             except Exception as e:
@@ -281,34 +281,71 @@ def set_route(app: Flask, model, device):
         # 이미지 최적화
         try:
             img = optimize_image(img)
-        except:
+        except Exception as e:
             return error_response("요청 파일을 처리할 수 없습니다",
                                 "Bad Request",
                                 400)
 
-        results = model(img, exist_ok=True, device=device)
+        try:
+            results = model(img, exist_ok=True, device=device)
+        except Exception as e:
+            return error_response("AI 모델 예측 중 오류가 발생했습니다",
+                                "Internal Server Error",
+                                500)
         detections = []
-        
+        detected_species = None
+
         with app.app_context():
             for result in results:  # Iterate over results
                 for cls, conf, bbox in zip(result.boxes.cls, result.boxes.conf, result.boxes.xyxy):
                     if float(conf) > current_app.config["CONF_SCORE"]:
+                        # AI 모델의 class index를 species_id로 사용 (0=감성돼, 1=대구, ...)
+                        model_class_id = int(cls)
+                        # FishSpecies 테이블에서 species_id로 직접 조회
+                        session_temp = Session()
+                        try:
+                            fish_species = session_temp.query(FishSpecies).filter_by(species_id=model_class_id).first()
+                            if fish_species:
+                                detected_species = fish_species
+                                fish_name = fish_species.name
+                                prohibited_info = {
+                                    'is_prohibited': fish_species.is_prohibited,
+                                    'start_date': fish_species.prohibited_season_start.strftime('%m-%d') if fish_species.prohibited_season_start else None,
+                                    'end_date': fish_species.prohibited_season_end.strftime('%m-%d') if fish_species.prohibited_season_end else None
+                                }
+                            else:
+                                fish_name = '알 수 없는 물고기'
+                                prohibited_info = {
+                                    'is_prohibited': False,
+                                    'start_date': None,
+                                    'end_date': None
+                                }
+                        except Exception as e:
+                            fish_name = '알 수 없는 물고기'
+                            prohibited_info = {
+                                'is_prohibited': False,
+                                'start_date': None,
+                                'end_date': None
+                            }
+                            fish_species = None
+                        finally:
+                            session_temp.close()
+
                         detections.append({
-                            'label': current_app.config["LABELS_KOREAN"].get(int(cls), '알 수 없는 라벨'),
+                            'label': fish_name,
                             'confidence': float(conf),
-                            'prohibited_dates': current_app.config["PROHIBITED_DATES"].get(
-                                                current_app.config["LABELS_KOREAN"].get(int(cls), ''), ''),
+                            'species_id': fish_species.species_id if fish_species else None,
+                            'prohibited_info': prohibited_info,
                             'bbox': bbox.tolist()
                         })
                     
         detections.sort(key=lambda x: x['confidence'], reverse=True)
-            
+
         # 검출 여부에 따라 if-else
         if detections:
             top_fish = detections[0]['label']
             try:
                 assistant_request_id = assistant_talk_request(f"{top_fish}")
-            
             except Exception as e:
                 print(f"assistant_request_id 호출 실패 : {e}")
                 assistant_request_id = None
@@ -325,7 +362,7 @@ def set_route(app: Flask, model, device):
         try:
             # 결과 DB 저장
             session = Session()
-            
+
             # 토큰 확인
             token = request.headers.get('Authorization')
             if token:
@@ -334,7 +371,7 @@ def set_route(app: Flask, model, device):
                     data = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
                     user_id = data['user_id']
                     current_user = session.query(User).filter_by(user_id=user_id).first()
-                except:
+                except Exception as e:
                     current_user = None
             else:
                 current_user = None
@@ -342,18 +379,19 @@ def set_route(app: Flask, model, device):
             if current_user:
                 # Check if catchId is provided in the request
                 catch_id = request.args.get('catchId')
-                
+
                 if not catch_id:
                     # Save new catch
                     filename = secure_filename(f"{uuid.uuid4().hex}.jpg")
                     file_path = os.path.join(current_app.config["UPLOAD_FOLDER"], filename)
                     img.save(file_path, format='JPEG')
-
                     new_catch = Catch(
                         user_id=current_user.user_id,
+                        species_id=detected_species.species_id if detected_species else None,
                         photo_url=filename,
                         detect_data=detections,
-                        catch_date=datetime.now()
+                        catch_date=datetime.now(),
+                        task_id=None  # UUID 방식 구현 전까지 None
                     )
                     session.add(new_catch)
                     session.commit()
@@ -386,7 +424,7 @@ def set_route(app: Flask, model, device):
                                               "Not found : existed catch_id",
                                               404)
             else:
-                raise Exception("토큰이 필요합니다.", 
+                raise Exception("토큰이 필요합니다.",
                                 400)
 
         except Exception as e:

@@ -3,6 +3,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
 import os
 import json
+from datetime import datetime
 
 def insert_tidal_data(json_file_path):
     """
@@ -113,7 +114,90 @@ def insert_fishing_place_data(json_file_path):
         session.execute(insert(FishingPlace), new_data)
         session.commit()
         print(f"Inserted {len(new_data)} new fishing places.")
-        
+
+    except SQLAlchemyError as e:
+        session.rollback()
+        print(f"Database error: {e}")
+    finally:
+        session.close()
+
+def insert_fish_species_data(json_file_path):
+    """
+    데이터베이스 내 물고기 종류 데이터를 JSON 파일을 통해 업데이트
+    """
+    # JSON 파일 읽기
+    try:
+        with open(json_file_path, "r", encoding="utf-8") as f:
+            origin_data = json.load(f)
+        data = origin_data['fish_species']
+    except (FileNotFoundError, json.JSONDecodeError) as e:
+        print(f"Error loading Fish Species JSON file: {e}")
+        return
+
+    from models.model import engine, FishSpecies
+
+    # SQLAlchemy 세션 생성
+    Session = sessionmaker(bind=engine)
+    session = Session()
+
+    try:
+        # 기존 species_id 조회
+        result = session.execute(
+            select(FishSpecies.species_id)
+        )
+        existing_species_ids = result.scalars().all()
+
+        # 새 데이터 필터링 및 딕셔너리 리스트 변환
+        new_data = []
+        for entry in data:
+            if entry["species_id"] not in existing_species_ids:
+                # prohibited_season 파싱
+                prohibited_start = None
+                prohibited_end = None
+
+                if entry["is_prohibited"] and entry["prohibited_season"]["start"]:
+                    try:
+                        # "05-01" -> datetime(2024, 5, 1)
+                        start_str = entry["prohibited_season"]["start"]
+                        end_str = entry["prohibited_season"]["end"]
+
+                        # 연도는 임의로 2024년 설정 (매년 반복되는 금지기간)
+                        start_month, start_day = map(int, start_str.split('-'))
+                        end_month, end_day = map(int, end_str.split('-'))
+
+                        prohibited_start = datetime(2024, start_month, start_day)
+                        prohibited_end = datetime(2024, end_month, end_day)
+
+                        # 연말-연초 금지기간 처리 (예: 12-01~01-31)
+                        if prohibited_end < prohibited_start:
+                            prohibited_end = datetime(2025, end_month, end_day)
+
+                    except (ValueError, TypeError) as e:
+                        print(f"Error parsing dates for {entry['name']}: {e}")
+                        prohibited_start = None
+                        prohibited_end = None
+
+                fish_data = {
+                    "species_id": entry["species_id"],
+                    "name": entry["name"],
+                    "type": "saltwater",  # 기본값
+                    "is_prohibited": entry["is_prohibited"],
+                    "prohibited_season_start": prohibited_start,
+                    "prohibited_season_end": prohibited_end,
+                    "seasonal_info": None,
+                    "bait_recommendation": None
+                }
+                new_data.append(fish_data)
+
+        if not new_data:
+            print("No new fish species to insert.")
+            return
+
+        # 데이터 삽입
+        session.execute(insert(FishSpecies), new_data)
+        session.commit()
+        print(f"Inserted {len(new_data)} new fish species.")
+
     except SQLAlchemyError as e:
         session.rollback()
         print(f"Database error: {e}")
