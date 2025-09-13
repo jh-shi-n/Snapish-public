@@ -224,7 +224,7 @@
                   type="text"
                   placeholder="댓글을 입력하세요..."
                   class="w-full pl-12 pr-12 py-4 bg-white rounded-full border-2 border-gray-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
-                  @keyup.enter="addComment(post)"
+                  @keydown.enter="handleCommentEnter($event, post)"
                 >
                 <button 
                   @click="addComment(post)"
@@ -395,6 +395,25 @@ export default {
       }
     }
 
+    // 한글 입력 중복 방지를 위한 엔터 핸들러
+    const handleCommentEnter = (event, post) => {
+      // IME 입력 중인 경우 무시 (한글, 일본어, 중국어 등)
+      if (event.isComposing || event.keyCode === 229) {
+        return
+      }
+
+      // Shift + Enter인 경우 줄바꿈 허용
+      if (event.shiftKey) {
+        return
+      }
+
+      // 기본 동작(줄바꿈) 방지
+      event.preventDefault()
+
+      // 댓글 추가 실행
+      addComment(post)
+    }
+
     const addComment = async (post) => {
       const content = newComments.value[post.post_id]
       if (!content?.trim()) return
@@ -548,6 +567,7 @@ export default {
       toggleLike,
       showComments,
       addComment,
+      handleCommentEnter,
       formatDate,
       confirmDelete,
       sharePost,

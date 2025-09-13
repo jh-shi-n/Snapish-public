@@ -59,12 +59,12 @@
             </div>
 
             <!-- 4x4 Grid of Icons and Names -->
-            <div class="p-6">
+            <div v-if="services && services.length > 0" class="p-6">
                 <h2 class="text-xl font-semibold text-gray-800 mb-6">전체 서비스</h2>
                 <div class="grid grid-cols-4 gap-4">
-                    <router-link 
-                        v-for="service in services" 
-                        :key="service.id" 
+                    <router-link
+                        v-for="service in services"
+                        :key="service.id"
                         :to="service.route"
                         class="flex flex-col items-center hover:bg-gray-50 p-2 rounded-lg transition-colors">
                         <template v-if="service.name.includes('서비스')">
@@ -131,6 +131,7 @@ onMounted(async () => {
         router.push("/login");
     }
     await store.dispatch("fetchLoginUserData");
+    await store.dispatch("fetchServices");
 });
 
 const logout = () => {

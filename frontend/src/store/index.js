@@ -377,8 +377,11 @@ export default createStore({
     },
     async fetchServices({ commit }) {
       try {
+        console.log('Fetching services from /api/services...');
         const response = await axios.get('/api/services');
+        console.log('Services response:', response.data);
         commit('SET_SERVICES', response.data.data);
+        console.log('Services committed to store successfully');
       } catch (error) {
         console.error('Error fetching services:', error);
         // 기본 서비스 목록 사용
