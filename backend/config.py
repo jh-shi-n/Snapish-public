@@ -1,7 +1,6 @@
 # config.py
 from dotenv import load_dotenv
 import os
-import redis
 
 basedir = os.path.abspath(os.path.dirname(__file__))
 

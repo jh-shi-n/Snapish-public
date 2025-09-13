@@ -16,7 +16,29 @@ export default createStore({
     isFetching: false,
 
     // Authentication state
-    isAuthenticated: !!localStorage.getItem("token"),
+    isAuthenticated: (() => {
+      const token = localStorage.getItem("token");
+      if (!token) return false;
+
+      try {
+        // JWT 토큰의 payload 부분을 base64 디코딩
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        const now = Math.floor(Date.now() / 1000);
+
+        if (payload.exp && payload.exp < now) {
+          // 토큰이 만료된 경우 localStorage 정리
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          return false;
+        }
+        return true;
+      } catch {
+        // 토큰 형식이 잘못된 경우 localStorage 정리
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        return false;
+      }
+    })(),
     user: JSON.parse(localStorage.getItem("user")) || { avatar: null },
     token: localStorage.getItem("token") || null,
 
