@@ -1463,16 +1463,10 @@ def set_route(app: Flask, model, device):
                 # 댓글 조회
                 comments = firebase_service.query_subcollection('posts', post['id'], 'comments')
 
-                # 이미지 데이터 처리 (기존 데이터 호환성)
+                # 이미지 데이터 처리 (Firebase Storage 형식)
                 images = post.get('images', [])
-                if images and isinstance(images[0], dict) and 'thumb_url' in images[0]:
-                    # 새로운 형식: images 리스트에 {thumb_url, origin_url} 맵들
-                    image_urls = [img.get('thumb_url') for img in images if img.get('thumb_url')]
-                    images_data = images
-                else:
-                    # 기존 형식: URL 문자열 리스트
-                    image_urls = [get_full_url(image) for image in images]
-                    images_data = [{'thumb_url': get_full_url(img), 'origin_url': get_full_url(img)} for img in images]
+                image_urls = [img.get('thumb_url') for img in images if isinstance(img, dict) and img.get('thumb_url')]
+                images_data = images
 
                 post_data = {
                     'post_id': post['id'],
@@ -1626,14 +1620,9 @@ def set_route(app: Flask, model, device):
             # 댓글 조회
             comments = firebase_service.query_subcollection('posts', str(post_id), 'comments')
 
-            # Handle images safely
-            images = []
-            if post.get('images'):
-                if isinstance(post['images'], list):
-                    images = [get_full_url(image) for image in post['images']]
-                else:
-                    logging.warning(f"Unexpected images type for post {post_id}: {type(post['images'])}")
-                    images = []
+            # 이미지 데이터 처리 (Firebase Storage 형식)
+            images_data = post.get('images', [])
+            images = [img.get('thumb_url') for img in images_data if isinstance(img, dict) and img.get('thumb_url')]
 
             response_data = {
                 'post_id': post['id'],
@@ -1669,54 +1658,44 @@ def set_route(app: Flask, model, device):
                                       "Not Found",
                                       404)
 
-            # 현재 이미지 목록 백업
-            current_images = post.get('images', [])
-
             # 폼 데이터와 파일 가져오기
             data = request.form
             new_images = request.files.getlist('images')
-            removed_images = request.form.getlist('removed_images[]')
-            existing_images = request.form.getlist('existing_images[]')
 
-            # 새로운 이미지 목록 초기화
-            updated_images = []
-
-            # 기존 이미지 처리
-            for image_url in existing_images:
-                if image_url in current_images:
-                    updated_images.append(image_url)
-
-            # 새 이미지 처리
+            # Firebase Storage에 새 이미지 업로드
+            uploaded_images = []
             for image in new_images:
                 if image and allowed_file(image.filename):
                     try:
-                        filename = secure_filename(f"{uuid.uuid4()}_{image.filename}")
-                        image_path = os.path.join(current_app.config["UPLOAD_FOLDER"], filename)
-                        image.save(image_path)
-                        updated_images.append(f'/uploads/{filename}')
+                        # 각 이미지별로 고유한 task_id 생성
+                        task_id = firebase_service.generate_task_id()
+
+                        # 이미지를 바이트로 변환
+                        image_data = image.read()
+
+                        # Firebase Storage에 원본/썸네일 업로드
+                        image_urls = firebase_service.upload_images_with_thumbnail(
+                            image_data, 'posts', task_id, image.filename
+                        )
+
+                        uploaded_images.append(image_urls)
                     except Exception as e:
                         logging.error(f"Error saving image {image.filename}: {str(e)}")
-
-            # 삭제된 이미지 파일 제거
-            for image_url in removed_images:
-                if image_url in current_images:
-                    try:
-                        file_path = os.path.join(current_app.root_path, image_url.lstrip('/'))
-                        if os.path.exists(file_path):
-                            os.remove(file_path)
-                    except Exception as e:
-                        logging.error(f"Error removing file {image_url}: {str(e)}")
+                        continue
 
             # 게시물 내용 업데이트
             update_data = {
                 'title': data.get('title', post.get('title')),
                 'content': data.get('content', post.get('content')),
-                'images': updated_images,
+                'images': uploaded_images,  # Firebase Storage 형식
                 'updated_at': datetime.now()
             }
 
             # Firebase에 업데이트
             firebase_service.update_document('posts', str(post_id), update_data)
+
+            # 이미지 썸네일 URL 리스트 생성 (호환성을 위해)
+            image_thumbnail_urls = [img.get('thumb_url') for img in uploaded_images if img.get('thumb_url')]
 
             response_data = {
                 'message': '게시물이 성공적으로 수정되었습니다.',
@@ -1724,7 +1703,8 @@ def set_route(app: Flask, model, device):
                     'post_id': str(post_id),
                     'title': update_data['title'],
                     'content': update_data['content'],
-                    'images': [get_full_url(url) for url in updated_images],
+                    'images': image_thumbnail_urls,  # 썸네일 URL 리스트
+                    'images_data': uploaded_images,  # 전체 이미지 데이터
                     'updated_at': update_data['updated_at'].isoformat(),
                 }
             }
@@ -1956,13 +1936,17 @@ def set_route(app: Flask, model, device):
                     user = firebase_service.get_document('users', post.get('user_id'))
                 comments = firebase_service.query_subcollection('posts', post['id'], 'comments')
 
+                # 이미지 데이터 처리 (Firebase Storage 형식)
+                images = post.get('images', [])
+                image_urls = [img.get('thumb_url') for img in images if isinstance(img, dict) and img.get('thumb_url')]
+
                 post_data = {
                     'post_id': post['id'],
                     'user_id': post.get('user_id'),
                     'username': user.get('username') if user else 'Unknown',
                     'title': post.get('title'),
                     'content': post.get('content'),
-                    'images': [get_full_url(image) for image in (post.get('images') or [])],
+                    'images': image_urls,
                     'created_at': post.get('created_at').isoformat() if post.get('created_at') else None,
                     'likes_count': item['likes_count'],
                     'comments_count': len(comments),
