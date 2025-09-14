@@ -198,7 +198,17 @@ const handlePredictResponse = async (response) => {
 
     const data = response.data
     const detections = data.detections;
-    const imageUrl = data.imageUrl || null;
+
+    // 이미지 URL 처리 (Firebase Storage 대응)
+    let imageUrl = null;
+    if (data.images && data.images.thumb_url) {
+      // 새로운 형식: Firebase Storage 썸네일 URL 사용
+      imageUrl = data.images.thumb_url;
+    } else {
+      // 기존 형식 또는 fallback
+      imageUrl = data.imageUrl || null;
+    }
+
     const imageBase64 = data.image_base64 || null;
     const catchId = data.id || null;
     const assistant_request_id = data.assistant_request_id || null;

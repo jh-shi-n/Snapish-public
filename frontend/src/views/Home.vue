@@ -37,10 +37,11 @@
             <div class="flex space-x-2 py-1">
               <div v-for="catchItem in displayedCatches" :key="catchItem.id"
                 class="bg-white p-4 rounded-xl shadow-lg flex-shrink-0 w-72 transition-all duration-300 hover:shadow-xl hover:scale-105">
-                <img :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
+                <img :src="getThumbnailUrlSync(catchItem)"
                   alt="Catch Image"
                   class="w-full h-48 object-cover rounded-lg mb-3 cursor-pointer"
-                  @click="openImagePopup(catchItem.imageUrl)" />
+                  @click="openImagePopup(catchItem)"
+                  @error="handleImageError" />
                 <p class="text-gray-800 text-lg font-semibold text-center">
                   {{ catchItem.detections[0].label }}
                 </p>
@@ -136,9 +137,8 @@ import { ensureTokenValidity } from '../services/tokenValid.js';
 import MulddaeWidget from '../components/MulddaeWidget.vue';
 import axios from 'axios';
 
+
 const store = useStore();
-const baseUrl = process.env.VUE_APP_BASE_URL;
-const BACKEND_BASE_URL = baseUrl;
 
 const loading = ref(true);
 const isLoadingCatches = ref(false);
@@ -146,7 +146,7 @@ const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
 const getPostImageUrl = (url) => {
   if (!url) return DEFAULT_IMAGE;
-  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}${url}`;
+  return url.startsWith('http') ? url : DEFAULT_IMAGE;
 };
 
 onMounted(async () => {
@@ -182,9 +182,54 @@ const isImagePopupVisible = ref(false);
 const popupImageUrl = ref('');
 const displayedCatches = ref([]);
 
-function openImagePopup(imageUrl) {
-  popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
-  isImagePopupVisible.value = true;
+// Firebase Storage 이미지 URL 가져오기 (썸네일 우선)
+function getThumbnailUrlSync(catchItem) {
+  if (catchItem.images && catchItem.images.thumb_url) {
+    const thumbUrl = catchItem.images.thumb_url;
+    // 올바른 Firebase Storage URL인지 확인 (https로 시작해야 함)
+    if (thumbUrl.startsWith('https://storage.googleapis.com/')) {
+      return thumbUrl;
+    } else {
+      // 잘못된 형식의 URL (파일명만 있는 경우 등)은 스킵
+      console.warn('Invalid Firebase Storage URL format, using placeholder:', thumbUrl);
+      return DEFAULT_IMAGE;
+    }
+  }
+  return DEFAULT_IMAGE;
+}
+
+// 원본 이미지 URL 가져오기 (팝업용)
+function getOriginalImageUrl(catchItem) {
+  if (catchItem.images && catchItem.images.origin_url) {
+    const originUrl = catchItem.images.origin_url;
+    // 올바른 Firebase Storage URL인지 확인 (https로 시작해야 함)
+    if (originUrl.startsWith('https://storage.googleapis.com/')) {
+      return originUrl;
+    } else {
+      console.warn('Invalid Firebase Storage origin URL format:', originUrl);
+      return DEFAULT_IMAGE;
+    }
+  }
+  return DEFAULT_IMAGE;
+}
+
+// 이미지 에러 처리 (콘솔 출력 최소화)
+function handleImageError(event) {
+  // 콘솔 스팸을 방지하기 위해 로그 생략
+  // 이미지 로드 실패 시 기본 이미지로 대체
+  if (event.target.src !== DEFAULT_IMAGE) {
+    event.target.src = DEFAULT_IMAGE;
+  }
+}
+
+function openImagePopup(catchItem) {
+  const originalUrl = getOriginalImageUrl(catchItem);
+  if (originalUrl && originalUrl !== DEFAULT_IMAGE) {
+    popupImageUrl.value = originalUrl;
+    isImagePopupVisible.value = true;
+  } else {
+    console.warn('No valid image URL found for popup');
+  }
 }
 
 function updateDisplayedCatches() {

@@ -307,7 +307,19 @@ const fetchDetections = async () => {
         },
       });
       parsedDetections.value = response.data.data.detections;
-      imageUrl.value = response.data.data.imageUrl;
+
+      // 이미지 URL 처리 (Firebase Storage 대응 - bbox 정확도를 위해 원본 이미지 사용)
+      const responseData = response.data.data;
+      if (responseData.images && responseData.images.origin_url) {
+        // 새로운 형식: Firebase Storage 원본 URL 사용 (bbox 시각화 정확도 향상)
+        imageUrl.value = responseData.images.origin_url;
+      } else if (responseData.images && responseData.images.thumb_url) {
+        // Fallback: 썸네일 URL
+        imageUrl.value = responseData.images.thumb_url;
+      } else {
+        // 기존 형식 또는 fallback
+        imageUrl.value = responseData.imageUrl;
+      }
     } 
     errorMessage.value = '';
   } catch (e) {
@@ -445,10 +457,16 @@ const downloadPhotocard = () => {
   }
 };
 
-// 이미지 소스 계산
+// 이미지 소스 계산 (Firebase Storage 대응)
 const imageSource = computed(() => {
   if (imageUrl.value && store.state.isAuthenticated) {
-    return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`; // Authenticated users get the image from backend
+    // Firebase Storage URL인지 확인
+    if (imageUrl.value.startsWith('https://storage.googleapis.com/') ||
+        imageUrl.value.startsWith('https://firebasestorage.googleapis.com/')) {
+      return imageUrl.value; // Firebase Storage URL 직접 사용
+    } else {
+      return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`; // 기존 로컬 이미지 (하위 호환성)
+    }
   } else if (imageBase64.value) {
     return `data:image/jpeg;base64,${imageBase64.value}`; // Unauthenticated users get base64 image
   }

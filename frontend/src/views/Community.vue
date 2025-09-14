@@ -77,8 +77,8 @@
               </p>
               
               <!-- Image gallery -->
-              <div v-if="post.images?.length" class="space-y-4 max-w-4xl mx-auto">
-                <div 
+              <div v-if="getPostImages(post)?.length" class="space-y-4 max-w-4xl mx-auto">
+                <div
                   class="relative rounded-2xl bg-gray-50"
                   :data-post-id="post.post_id"
                   @touchstart="handleTouchStart($event, post)"
@@ -88,38 +88,47 @@
                 >
                   <!-- Image container -->
                   <div class="relative w-full overflow-hidden rounded-2xl" ref="imageContainer">
-                    <div 
+                    <div
                       class="flex w-full transition-transform duration-300"
                       :style="{
                         transform: `translateX(${post.translateX || 0}px)`,
-                        width: `${post.images.length * 100}%`
+                        width: `${getPostImages(post).length * 100}%`
                       }"
                     >
-                      <div 
-                        v-for="(image, index) in post.images"
+                      <div
+                        v-for="(imageData, index) in getPostImages(post)"
                         :key="index"
                         class="w-full flex-shrink-0"
-                        :style="{ width: `${100 / post.images.length}%` }"
+                        :style="{ width: `${100 / getPostImages(post).length}%` }"
                       >
-                        <img 
-                          :src="image" 
+                        <img
+                          :src="imageData.thumb_url || imageData"
                           alt="Post image"
-                          class="w-full h-full object-cover"
+                          class="w-full h-full object-cover cursor-pointer"
                           style="max-height: 32rem;"
                           loading="lazy"
                           @load="onImageLoad"
+                          @click="showOriginalImage(imageData)"
+                          @error="handleImageError"
                         >
+                        <!-- 이미지 로드 실패 시 -->
+                        <div v-if="!imageData.thumb_url && !imageData" class="w-full h-96 flex items-center justify-center bg-gray-200">
+                          <div class="text-center text-gray-500">
+                            <div class="text-4xl mb-2">📷</div>
+                            <p class="text-sm">이미지를 불러올 수 없습니다</p>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
                   
                   <!-- Dot indicators -->
-                  <div 
-                    v-if="post.images.length > 1"
+                  <div
+                    v-if="getPostImages(post).length > 1"
                     class="absolute bottom-4 left-0 right-0 flex justify-center space-x-2 z-10"
                   >
                     <button
-                      v-for="(_, index) in post.images"
+                      v-for="(_, index) in getPostImages(post)"
                       :key="index"
                       @click="setImageIndex(post, index)"
                       class="w-2 h-2 rounded-full transition-all duration-200"
@@ -489,6 +498,50 @@ export default {
       event.target.classList.add('loaded')
     }
 
+    // 게시물 이미지 데이터 가져오기 (Firebase Storage 대응)
+    const getPostImages = (post) => {
+      if (post.images_data && post.images_data.length > 0) {
+        // 새로운 형식: images_data 배열에 {thumb_url, origin_url} 맵들
+        return post.images_data
+      } else if (post.images && post.images.length > 0) {
+        // 기존 형식: URL 문자열 리스트, 호환성을 위해 맵 형태로 변환
+        return post.images.map(url => ({
+          thumb_url: url,
+          origin_url: url
+        }))
+      }
+      return []
+    }
+
+    // 원본 이미지 보기
+    const showOriginalImage = (imageData) => {
+      const originalUrl = imageData.origin_url || imageData
+      if (originalUrl) {
+        // 새 창에서 원본 이미지 열기
+        window.open(originalUrl, '_blank')
+      }
+    }
+
+    // 이미지 에러 처리
+    const handleImageError = (event) => {
+      console.warn('Image failed to load:', event.target.src)
+      // 이미지 로드 실패 시 숨김 처리
+      event.target.style.display = 'none'
+      // 부모 요소에 에러 플레이스홀더 표시
+      const parent = event.target.parentElement
+      if (parent && !parent.querySelector('.error-placeholder')) {
+        const errorDiv = document.createElement('div')
+        errorDiv.className = 'error-placeholder w-full h-96 flex items-center justify-center bg-gray-200'
+        errorDiv.innerHTML = `
+          <div class="text-center text-gray-500">
+            <div class="text-4xl mb-2">📷</div>
+            <p class="text-sm">이미지를 불러올 수 없습니다</p>
+          </div>
+        `
+        parent.appendChild(errorDiv)
+      }
+    }
+
     const setImageIndex = (post, index) => {
       if (!post.images || post.images.length <= 1) return
       post.currentImageIndex = index
@@ -573,6 +626,9 @@ export default {
       sharePost,
       getAvatarImageUrl,
       onImageLoad,
+      getPostImages,
+      showOriginalImage,
+      handleImageError,
       setImageIndex,
       handleTouchStart,
       handleTouchMove,

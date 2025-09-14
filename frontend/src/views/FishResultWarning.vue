@@ -263,10 +263,16 @@ const shareResult = () => {
   showModal.value = true;
 };
 
-// 이미지 소스 계산
+// 이미지 소스 계산 (Firebase Storage 대응 - bbox 정확도를 위해 원본 이미지 사용)
 const imageSource = computed(() => {
   if (imageUrl.value && store.state.isAuthenticated) {
-    return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`;
+    // Firebase Storage URL인지 확인
+    if (imageUrl.value.startsWith('https://storage.googleapis.com/') ||
+        imageUrl.value.startsWith('https://firebasestorage.googleapis.com/')) {
+      return imageUrl.value; // Firebase Storage URL 직접 사용
+    } else {
+      return `${BACKEND_BASE_URL}/api/uploads/${imageUrl.value}`; // 기존 로컬 이미지 (하위 호환성)
+    }
   } else if (imageBase64.value) {
     return `data:image/jpeg;base64,${imageBase64.value}`;
   }
