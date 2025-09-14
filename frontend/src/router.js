@@ -63,6 +63,11 @@ const routes = [
     meta: { requiresAuth: true }, // 인증이 필요한 라우트로 설정
   },
   {
+    path: "/catch/error",
+    name: "CatchError",
+    component: FishResultError,
+  },
+  {
     path: "/fish-result-normal",
     name: "FishResultNormal",
     component: FishResultNormal,
@@ -70,7 +75,7 @@ const routes = [
   {
     path: "/fish-result-warning",
     name: "FishResultWarning",
-    component: FishResultWarning, // 물고기 경고 컴포넌트
+    component: FishResultWarning,
   },
   {
     path: "/fish-result-error",

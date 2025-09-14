@@ -215,6 +215,7 @@
 <script setup>
 console.log("FishResultNormal script loaded"); // Debugging log
 
+
 import { ref, onMounted, computed, watch, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import html2canvas from 'html2canvas';
@@ -354,6 +355,7 @@ onMounted(async () => {
   // ChatGPT 응답은 별도로 실행
   fetchAssistantResponse();
 
+  // detections 데이터 설정
   await fetchDetections();
 
   // 다른 데이터 로딩은 별도로 처리

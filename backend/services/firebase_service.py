@@ -16,17 +16,19 @@ import io
 class FirebaseService:
     """Firebase Firestore 기본 CRUD 연산을 제공하는 서비스 클래스"""
 
-    def __init__(self, credentials_path: str, database_id: str = 'snapish-test'):
+    def __init__(self, credentials_json: str, database_id: str = 'snapish-test'):
         """
         Firebase 서비스 초기화
 
         Args:
-            credentials_path: Firebase 서비스 계정 키 파일 경로
+            credentials_json: Firebase 서비스 계정 키 JSON 문자열
             database_id: Firestore 데이터베이스 ID
         """
         # Firebase 초기화 (중복 초기화 방지)
         if not firebase_admin._apps:
-            cred = credentials.Certificate(credentials_path)
+            import json
+            cred_dict = json.loads(credentials_json)
+            cred = credentials.Certificate(cred_dict)
             firebase_admin.initialize_app(cred)
 
         self.db = firestore.client(database_id=database_id)
@@ -643,12 +645,12 @@ def get_firebase_service() -> FirebaseService:
     """Firebase 서비스 인스턴스 반환"""
     global firebase_service
     if firebase_service is None:
-        # 환경변수에서 자격증명 경로 가져오기
-        credentials_path = os.getenv('FIREBASE_CREDENTIALS_PATH')
+        # 환경변수에서 자격증명 JSON 가져오기
+        credentials_json = os.getenv('FIREBASE_CREDENTIALS')
 
-        if not credentials_path:
-            raise ValueError("FIREBASE_CREDENTIALS_PATH 환경변수가 설정되지 않았습니다. Firebase 자격증명이 필요합니다.")
+        if not credentials_json:
+            raise ValueError("FIREBASE_CREDENTIALS 환경변수가 설정되지 않았습니다. Firebase 자격증명이 필요합니다.")
 
-        firebase_service = FirebaseService(credentials_path)
+        firebase_service = FirebaseService(credentials_json)
 
     return firebase_service

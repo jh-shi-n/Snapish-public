@@ -7,7 +7,6 @@ from utils.memory_cache import initialize_memory_cache
 import os
 
 # Initialize variables
-BASE_URL = os.getenv('BASE_URL')
 AI_MODEL_URL = os.getenv('AI_MODEL_URL')
 
 model, device = get_model(AI_MODEL_URL)
@@ -23,7 +22,7 @@ def create_app():
     
     # CORS (Cross-origin resource sharing) 설정
     CORS(app, resources={r"/*": {
-        "origins": [f'{BASE_URL}:5000', f'{BASE_URL}:8080'],  
+        "origins": [f'{BaseConfig.BASE_URL}:5000', f'{BaseConfig.BASE_URL}:8080'],
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         "allow_headers": ["Content-Type", "Authorization"]
     }}, supports_credentials=True)
@@ -38,4 +37,4 @@ app = create_app()
 
 if __name__ == '__main__':
     # 개발 환경에서만 Flask 내장 서버 사용
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=8080, debug=False)

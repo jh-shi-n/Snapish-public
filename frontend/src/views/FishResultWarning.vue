@@ -208,6 +208,7 @@
 </template>
 
 <script setup>
+
 // Ensure the script setup section is correctly defined
 console.log("FishResultWarning script loaded"); // Debugging log
 
@@ -227,13 +228,6 @@ const router = useRouter();
 const showEditModal = ref(false);
 const selectedCatch = ref(null);
 const showConsentModal = ref(false);
-const detections = JSON.parse(decodeURIComponent(route.query.detections || '[]'));
-// const fishName = computed(() => {
-//   if (detections.length > 0 && detections[0].label !== '알 수 없음') {
-//     return detections[0].label;
-//   }
-//   return '알 수 없는 물고기';
-// });
 const prohibitedDates = route.query.prohibitedDates || '알 수 없음';
 const loading = ref(true);
 const isLoadingMore = ref(false);
@@ -247,6 +241,8 @@ const assistant_request_id = computed(() => {
   const assistantIdFromQuery = route.query.assistant_request_id;
   return assistantIdFromQuery || null;
 });
+
+const detections = JSON.parse(decodeURIComponent(route.query.detections || '[]'));
 const fishDescription = ref('ChatGPT로 생성된 물고기 설명');
 
 // Define backend base URL
@@ -516,11 +512,11 @@ watch(
   () => route.query,
   async (newQuery) => {
     console.log('Route query changed:', newQuery);
-    
+
     // 이미지 관련 데이터 갱신
     imageUrl.value = newQuery.imageUrl || '';
     imageBase64.value = newQuery.imageBase64 ? decodeURIComponent(newQuery.imageBase64) : '';
-    
+
     // detections 갱신
     if (newQuery.detections) {
       detections.value = JSON.parse(decodeURIComponent(newQuery.detections));
@@ -535,14 +531,14 @@ watch(
     const img = new Image();
     img.src = imageSource.value;
     loading.value = true;
-    
+
     img.onload = () => {
       loading.value = false;
       if (fishImage.value) {
         onImageLoad();
       }
     };
-    
+
     img.onerror = () => {
       loading.value = false;
       if (imageSource.value === '/placeholder.svg') {

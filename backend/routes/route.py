@@ -256,6 +256,26 @@ def set_route(app: Flask, model, device):
                     
         detections.sort(key=lambda x: x['confidence'], reverse=True)
 
+        # 금어기 여부 판단
+        is_prohibited = False
+        if detections and detections[0].get('prohibited_info'):
+            prohibited_info = detections[0]['prohibited_info']
+            if prohibited_info.get('is_prohibited'):
+                # 현재 날짜가 금어기 기간에 해당하는지 확인
+                from datetime import datetime
+                current_date = datetime.now()
+                current_month_day = f"{current_date.month:02d}/{current_date.day:02d}"
+
+                start_date = prohibited_info.get('start_date')
+                end_date = prohibited_info.get('end_date')
+
+                if start_date and end_date:
+                    # 연도를 넘어가는 경우 처리
+                    if start_date > end_date:
+                        is_prohibited = current_month_day >= start_date or current_month_day <= end_date
+                    else:
+                        is_prohibited = start_date <= current_month_day <= end_date
+
         # 검출 여부에 따라 if-else
         if detections:
             top_fish = detections[0]['label']
@@ -312,7 +332,8 @@ def set_route(app: Flask, model, device):
                         'detections': detections,
                         'imageUrl': image_urls['thumb_url'],  # 썸네일 URL 반환
                         'images': image_urls,  # 원본/썸네일 모두 포함
-                        'assistant_request_id': assistant_request_id
+                        'assistant_request_id': assistant_request_id,
+                        'isProhibited': is_prohibited  # 금어기 여부 추가
                     }
                     return success_response("요청이 성공적으로 처리되었습니다",
                                             response_data)
@@ -352,7 +373,8 @@ def set_route(app: Flask, model, device):
                             'id': catch_id,
                             'detections': detections,
                             'imageUrl': image_urls['thumb_url'],  # 썸네일 URL 반환
-                            'images': image_urls  # 원본/썸네일 모두 포함
+                            'images': image_urls,  # 원본/썸네일 모두 포함
+                            'isProhibited': is_prohibited  # 금어기 여부 추가
                         }
                         return success_response("요청이 성공적으로 처리되었습니다",
                                                 response_data)
@@ -758,6 +780,7 @@ def set_route(app: Flask, model, device):
             return error_response("요청 진행 중 오류가 발생하였습니다.",
                                 "Internal Server Error",
                                 500)
+
 
     @app.route('/api/predict/save', methods=['GET', 'POST'])
     @token_required
