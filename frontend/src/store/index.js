@@ -11,7 +11,10 @@ export default createStore({
     currentlocation: null,
     loading: false,
     error: null,
-    mulddae: JSON.parse(localStorage.getItem('mulddae')) || null, // 물때 정보 추가
+    mulddae: (() => {
+      const stored = localStorage.getItem('mulddae');
+      return stored && stored !== 'null' ? JSON.parse(stored) : null;
+    })(), // 물때 정보 추가
     mulddaeDate: null,
     isFetching: false,
 
@@ -39,11 +42,20 @@ export default createStore({
         return false;
       }
     })(),
-    user: JSON.parse(localStorage.getItem("user")) || { avatar: null },
+    user: (() => {
+      const stored = localStorage.getItem('user');
+      return stored && stored !== 'null' ? JSON.parse(stored) : { avatar: null };
+    })(),
     token: localStorage.getItem("token") || null,
 
-    catches: JSON.parse(localStorage.getItem('catches')) || [], // Add catches state
-    hotIssues: JSON.parse(localStorage.getItem('hotIssues')) || [],
+    catches: (() => {
+      const stored = localStorage.getItem('catches');
+      return stored && stored !== 'null' ? JSON.parse(stored) : [];
+    })(), // Add catches state
+    hotIssues: (() => {
+      const stored = localStorage.getItem('hotIssues');
+      return stored && stored !== 'null' ? JSON.parse(stored) : [];
+    })(),
 
     consent: {
       hasConsent: false,
