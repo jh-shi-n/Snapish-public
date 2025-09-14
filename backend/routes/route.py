@@ -1,16 +1,12 @@
+import os
+import logging
+import io
+
 from datetime import datetime, timedelta, timezone
 from werkzeug.utils import secure_filename
 from PIL import Image
-import io
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask import Flask, request, jsonify, send_from_directory, current_app, make_response
-# from sqlalchemy import text, func  # Firebase로 대체됨
-import os
-import logging
-import base64
-import uuid
-import io
-import requests
 
 from config import BaseConfig
 from decorator import token_required

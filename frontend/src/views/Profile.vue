@@ -26,12 +26,14 @@
 
                 <!-- 액션 버튼 -->
                 <div class="flex items-center space-x-6 mt-4">
-                    <!-- 프로필 수정 -->
+
+                    <!--Firebase 적용으로 인한 계정 수정기능 임시 비활성화-->
+                    <!-- 프로필 수정
                     <button @click="editProfile" class="text-blue-500 hover:text-blue-600 flex items-center space-x-1"
                         aria-label="Edit Profile">
                         <Edit class="h-6 w-6" />
                         <span class="text-sm font-medium">프로필 수정</span>
-                    </button>
+                    </button> -->
 
                     <!-- 로그아웃 -->
                     <button @click="logout" class="text-red-500 hover:text-red-600 flex items-center space-x-1"
@@ -90,7 +92,6 @@ import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
 import { ensureTokenValidity } from '../services/tokenValid.js';
 import { 
-    Edit, 
     LogOut, 
     Settings, 
     Waves, 
@@ -148,10 +149,6 @@ onMounted(async () => {
 const logout = () => {
     store.dispatch('logout');
     router.push('/login');
-};
-
-const editProfile = () => {
-    router.push('/edit-profile');
 };
 
 const goToCatches = () => {

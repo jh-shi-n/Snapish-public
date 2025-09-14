@@ -12,7 +12,6 @@ import FishResultNormal from "./views/FishResultNormal.vue";
 import FishResultWarning from "./views/FishResultWarning.vue";
 import FishResultError from "./views/FishResultError.vue";
 import Login from "./views/Login.vue";
-import EditProfile from "./views/EditProfile.vue"; // 프로필 수정 컴포넌트 임포트
 import Signup from "./views/Signup.vue"; // Signup 컴포넌트 임포트
 import Catches from "./views/Catches.vue"; // Catches 컴포넌트 임포트
 
@@ -87,12 +86,6 @@ const routes = [
     path: "/signup",
     name: "Signup",
     component: Signup, // 회원가입 컴포넌트 추가
-  },
-  {
-    path: "/edit-profile",
-    name: "EditProfile",
-    component: EditProfile, // 프로필 수정 컴포넌트 추가
-    meta: { requiresAuth: true },
   },
   {
     path: "/catches",
