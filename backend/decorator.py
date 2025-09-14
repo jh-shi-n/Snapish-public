@@ -1,7 +1,6 @@
 from flask import request, jsonify
 from functools import wraps
-from config import BaseConfig
-import jwt
+from services.firebase_service import get_firebase_service
 
 def token_required(f):
     @wraps(f)
@@ -16,13 +15,13 @@ def token_required(f):
             return jsonify({'message': '토큰이 필요합니다.'}), 401
 
         try:
-            data = jwt.decode(token, BaseConfig.SECRET_KEY, algorithms=['HS256'])
-            user_id = data['user_id']
-        except jwt.ExpiredSignatureError:
-            return jsonify({'message': '토큰이 만료되었습니다.'}), 401
+            # Firebase ID Token 검증
+            firebase_service = get_firebase_service()
+            decoded_token = firebase_service.verify_id_token(token)
+            firebase_uid = decoded_token['uid']  # Firebase UID 사용
         except Exception:
             return jsonify({'message': '토큰 인증에 실패하였습니다.'}), 401
 
-        # Pass user_id to the route
-        return f(user_id, *args, **kwargs)
+        # Firebase UID를 user_id로 전달
+        return f(firebase_uid, *args, **kwargs)
     return decorated

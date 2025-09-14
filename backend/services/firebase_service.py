@@ -4,7 +4,7 @@ Firebase Firestore Service Layer for Snapish Application
 """
 
 import firebase_admin
-from firebase_admin import credentials, firestore, storage
+from firebase_admin import credentials, firestore, storage, auth
 from datetime import datetime
 from typing import Dict, List, Any, Optional
 import os
@@ -386,6 +386,110 @@ class FirebaseService:
             return True
         except Exception:
             return False
+
+    # =============================================================================
+    # Firebase Auth 관련 메서드들
+    # =============================================================================
+
+    def create_user_with_email_and_password(self, email: str, password: str, **kwargs) -> Dict[str, Any]:
+        """
+        Firebase Auth에 사용자 생성
+
+        Args:
+            email: 사용자 이메일
+            password: 사용자 패스워드
+            **kwargs: 추가 사용자 정보 (display_name 등)
+
+        Returns:
+            dict: {'uid': str, 'email': str, 'display_name': str}
+        """
+        try:
+            user_record = auth.create_user(
+                email=email,
+                password=password,
+                **kwargs
+            )
+            return {
+                'uid': user_record.uid,
+                'email': user_record.email,
+                'display_name': user_record.display_name
+            }
+        except Exception as e:
+            raise Exception(f"Firebase Auth 사용자 생성 실패: {str(e)}")
+
+    def verify_id_token(self, id_token: str) -> Dict[str, Any]:
+        """
+        Firebase ID Token 검증
+
+        Args:
+            id_token: Firebase ID Token
+
+        Returns:
+            dict: 검증된 토큰 정보 (uid, email 등 포함)
+        """
+        try:
+            decoded_token = auth.verify_id_token(id_token)
+            return decoded_token
+        except Exception as e:
+            raise Exception(f"ID Token 검증 실패: {str(e)}")
+
+    def get_user_by_uid(self, uid: str) -> Dict[str, Any]:
+        """
+        Firebase Auth에서 UID로 사용자 조회
+
+        Args:
+            uid: Firebase 사용자 UID
+
+        Returns:
+            dict: 사용자 정보
+        """
+        try:
+            user_record = auth.get_user(uid)
+            return {
+                'uid': user_record.uid,
+                'email': user_record.email,
+                'display_name': user_record.display_name,
+                'email_verified': user_record.email_verified
+            }
+        except Exception as e:
+            raise Exception(f"사용자 조회 실패: {str(e)}")
+
+    def get_user_by_email(self, email: str) -> Dict[str, Any]:
+        """
+        Firebase Auth에서 이메일로 사용자 조회
+
+        Args:
+            email: 사용자 이메일
+
+        Returns:
+            dict: 사용자 정보
+        """
+        try:
+            user_record = auth.get_user_by_email(email)
+            return {
+                'uid': user_record.uid,
+                'email': user_record.email,
+                'display_name': user_record.display_name,
+                'email_verified': user_record.email_verified
+            }
+        except Exception as e:
+            raise Exception(f"사용자 조회 실패: {str(e)}")
+
+    def delete_user(self, uid: str) -> bool:
+        """
+        Firebase Auth에서 사용자 삭제
+
+        Args:
+            uid: Firebase 사용자 UID
+
+        Returns:
+            bool: 삭제 성공 여부
+        """
+        try:
+            auth.delete_user(uid)
+            return True
+        except Exception as e:
+            raise Exception(f"사용자 삭제 실패: {str(e)}")
 
 # Firebase 서비스 싱글톤 인스턴스 (환경변수에서 자격증명 경로 가져옴)
 firebase_service = None

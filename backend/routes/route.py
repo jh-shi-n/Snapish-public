@@ -19,43 +19,17 @@ from services.weather_service import get_sea_weather_by_seapostid, get_weather_b
 from services.lunar_tide_cycle_info import get_tide_cycle, calculate_moon_phase
 from services.openai_assistant import assistant_talk_request, assistant_talk_get
 from utils import allowed_file, optimize_image, get_full_url, success_response, error_response, custom_sort_key
+from utils import convert_list_to_string, format_firebase_date
 
 # Firebase
 from services.firebase_service import get_firebase_service
+from services import firebase_document as fb_doc
+from services import firebase_schemas as schemas
 
 def set_route(app: Flask, model, device):
     # Firebase 서비스 초기화
     firebase_service = get_firebase_service()
 
-    def _convert_list_to_string(data):
-        """배열 데이터를 문자열로 변환하는 헬퍼 함수"""
-        if isinstance(data, list):
-            return ', '.join(data) if data else ''
-        elif isinstance(data, str):
-            return data
-        else:
-            return ''
-
-    def format_firebase_date(date_value):
-        """Firebase 타임스탬프를 문자열로 변환하는 헬퍼 함수"""
-        if date_value is None:
-            return None
-
-        try:
-            # Firebase 타임스탬프인 경우
-            if hasattr(date_value, 'to_pydatetime'):
-                return date_value.to_pydatetime().strftime('%Y-%m-%d')
-            # Python datetime 객체인 경우
-            elif hasattr(date_value, 'strftime'):
-                return date_value.strftime('%Y-%m-%d')
-            # 문자열인 경우
-            elif isinstance(date_value, str):
-                return date_value
-            else:
-                return None
-        except Exception as e:
-            print(f"Date formatting error: {e}")
-            return None
     # Base Page
     @app.route('/')
     def hello():
@@ -102,41 +76,37 @@ def set_route(app: Flask, model, device):
             return error_response("잘못된 요청입니다.",
                                   "Bad Request : Invalid JSON",
                                   400)
-        
+
         try:
+            # Firebase Auth에서 생성된 사용자의 ID Token과 username 받기
+            id_token = data.get('idToken')
             username = data.get('username')
-            email = data.get('email')
-            password = data.get('password')
 
-            if not username or not email or not password:
+            if not id_token or not username:
                 return error_response("잘못된 요청입니다.",
-                                    "Bad Request : Form error",
+                                    "Bad Request : idToken and username required",
                                     400)
-                
-            # Firebase에서 기존 사용자 확인
-            existing_users_by_username = firebase_service.query_collection('users', [('username', '==', username)])
-            existing_users_by_email = firebase_service.query_collection('users', [('email', '==', email)])
 
-            if existing_users_by_username and existing_users_by_email:
-                return error_response("이미 가입된 유저입니다.", "Conflicted : Username and Email already exist", 409)
-            elif existing_users_by_username:
+            # Firebase ID Token 검증
+            try:
+                decoded_token = firebase_service.verify_id_token(id_token)
+                firebase_uid = decoded_token['uid']
+                email = decoded_token.get('email')
+            except Exception as token_error:
+                return error_response("유효하지 않은 토큰입니다.",
+                                    f"Invalid Token: {str(token_error)}",
+                                    401)
+
+            # Firebase에서 username 중복 확인
+            existing_users_by_username = fb_doc.find_user_by_username(username)
+            if existing_users_by_username:
                 return error_response("이미 사용 중인 아이디입니다.", "Conflicted : Username already exists", 409)
-            elif existing_users_by_email:
-                return error_response("이미 가입된 이메일입니다.", "Conflicted : Email already exists", 409)
 
-            hashed_password = generate_password_hash(password)
-            user_data = {
-                'username': username,
-                'email': email,
-                'password_hash': hashed_password,
-                'full_name': None,
-                'age': None,
-                'avatar': None,
-                'created_at': datetime.now()
-            }
+            # Firestore users 컬렉션에 사용자 정보 저장 (Firebase UID를 문서 ID로 사용)
+            user_data = schemas.create_user_schema(username, email)
 
-            # Firebase에 사용자 생성
-            firebase_service.create_document('users', user_data)
+            # Firebase UID를 문서 ID로 사용하여 사용자 정보 저장
+            fb_doc.create_user(user_data, firebase_uid)
 
             return success_response("요청이 성공적으로 처리되었습니다.",
                                     None,
@@ -150,67 +120,43 @@ def set_route(app: Flask, model, device):
     @app.route('/api/login', methods=['POST'])
     def login():
         data = request.get_json()
-        username = data.get('username')
-        password = data.get('password')
+        id_token = data.get('idToken')  # Firebase ID Token
 
-        if not username or not password:
-            return error_response("정보가 정상적으로 입력되지 않았습니다.",
+        if not id_token:
+            return error_response("Firebase ID Token이 필요합니다.",
                                   "Bad Request",
                                   400)
 
         try:
-            # Firebase에서 사용자 조회
-            users = firebase_service.query_collection('users', [('username', '==', username)])
+            # Firebase ID Token 검증
+            decoded_token = firebase_service.verify_id_token(id_token)
+            firebase_uid = decoded_token['uid']
+            email = decoded_token.get('email')
 
-            if users and check_password_hash(users[0]['password_hash'], password):
-                user = users[0]
+            # Firestore에서 사용자 정보 조회 (Firebase UID 기준)
+            user = fb_doc.get_user(firebase_uid)
+            if not user:
+                return error_response("사용자 정보를 찾을 수 없습니다.",
+                                      "Not Found",
+                                      404)
 
-                # 토큰 생성
-                access_payload = {
-                    'user_id': user['id'],  # Firebase 문서 ID
-                    'exp': datetime.now() + timedelta(minutes=30)
+            # 응답 데이터 구성
+            success_login_data = {
+                'message': '로그인 성공',
+                'token': id_token,  # Firebase ID Token을 그대로 사용
+                'user': {
+                    'user_id': firebase_uid,  # Firebase UID 사용
+                    'username': user['username'],
+                    'email': user['email'],
                 }
-                access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+            }
 
-                refresh_payload = {
-                    'user_id': user['id'],
-                    'exp': datetime.now() + timedelta(days=7)
-                }
-                refresh_token = jwt.encode(refresh_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
+            return success_response("요청이 성공적으로 처리되었습니다", success_login_data)
 
-                print(access_token)
-                print(refresh_token)
-
-                # 응답 데이터 구성
-                success_login_data = {
-                    'message': '로그인 성공',
-                    'token': access_token,
-                    'user': {
-                        'user_id': user['id'],
-                        'username': user['username'],
-                        'email': user['email'],
-                    }
-                }
-
-                # Refresh Token을 HttpOnly 쿠키로 설정
-                response = make_response(success_response("요청이 성공적으로 처리되었습니다", success_login_data))
-                response.set_cookie(
-                    "refresh_token",
-                    refresh_token,
-                    httponly=True,  # JavaScript 접근 차단
-                    secure=True,  # HTTPS에서만 전송 (개발 시 False, 배포 시 True)
-                    samesite="Strict"  # CSRF 방지 (Strict / Lax / None)
-                )
-                return response
-        
-            else:
-                return error_response("로그인 실패 : 잘못된 아이디나 비밀번호입니다.",
-                                        "Unauthorized",
-                                        401)
         except Exception as e:
-            return error_response("요청 진행 중 오류가 발생하였습니다.",
-                                'Internal Server Error',
-                                500)
+            return error_response("로그인 실패: ID Token 검증에 실패했습니다.",
+                                  "Unauthorized",
+                                  401)
             
     @app.route("/api/auth/token", methods=["GET"])
     def check_token():
@@ -220,66 +166,19 @@ def set_route(app: Flask, model, device):
             return jsonify({"valid": False}), 200
 
         try:
-            decoded = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
-            exp_time = datetime.fromtimestamp(decoded["exp"])
-            if exp_time < datetime.now():
-                return jsonify({"valid": False}), 200  # 만료됨
+            # Firebase ID Token 검증
+            decoded_token = firebase_service.verify_id_token(token)
             return jsonify({"valid": True}), 200  # 유효함
-        except jwt.ExpiredSignatureError:
-            return jsonify({"valid": False}), 200  # 만료됨
-        except jwt.DecodeError:
+        except Exception:
             return jsonify({"valid": False}), 200  # 잘못된 토큰
             
     @app.route('/api/auth/token/refresh', methods=['POST'])
     def refresh_token():
-        try:
-            refresh_token = request.cookies.get('refresh_token')
-
-            if not refresh_token:
-                return error_response("Refresh Token이 없습니다.", 
-                                      "Unauthorized", 
-                                      401)
-
-            try:
-                decoded_token = jwt.decode(refresh_token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
-                user_id = decoded_token.get("user_id")
-            except jwt.ExpiredSignatureError:
-                return error_response("Refresh Token이 만료되었습니다.", 
-                                      "Unauthorized", 
-                                      401)
-            except jwt.InvalidTokenError:
-                return error_response("유효하지 않은 Refresh Token입니다.", 
-                                      "Unauthorized", 
-                                      401)
-
-            # Firebase에서 사용자 조회
-            user = firebase_service.get_document('users', user_id)
-            if not user:
-                return error_response("사용자를 찾을 수 없습니다.",
-                                      "Unauthorized",
-                                      401)
-
-            new_access_token = jwt.encode(
-                {"user_id": user['id'], "exp": datetime.now() + timedelta(minutes=1)},
-                current_app.config["SECRET_KEY"],
-                algorithm="HS256"
-            )
-
-            success_data = {
-                "access_token": new_access_token,
-                'user': {
-                        'user_id': user['id'],
-                        'username': user['username'],
-                        'email': user['email'],
-                    }
-            }
-            return success_response("Access Token이 재발급되었습니다.", 
-                                    success_data)
-
-        except Exception as e:
-            return error_response("서버 오류 발생",
-                                  "Internal Server Error",
-                                  500)
+        # Firebase는 클라이언트 SDK에서 자동으로 토큰 갱신을 처리합니다.
+        # 이 엔드포인트는 호환성을 위해 유지하지만, 클라이언트에서 Firebase SDK를 사용하여 토큰을 갱신해야 합니다.
+        return error_response("Firebase Auth를 사용하세요. 클라이언트에서 Firebase SDK로 토큰을 갱신하세요.",
+                              "Not Implemented",
+                              501)
 
     # predict API
     @app.route('/api/predict', methods=['POST'])
@@ -329,8 +228,7 @@ def set_route(app: Flask, model, device):
                         model_class_id = int(cls)
                         # Firebase에서 FishSpecies 조회
                         try:
-                            fish_species_list = firebase_service.query_collection('fish_species', [('species_id', '==', model_class_id)])
-                            fish_species = fish_species_list[0] if fish_species_list else None
+                            fish_species = fb_doc.get_fish_species_by_id(model_class_id)
                             if fish_species:
                                 detected_species = fish_species
                                 fish_name = fish_species['name']
@@ -394,7 +292,7 @@ def set_route(app: Flask, model, device):
                     data = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
                     user_id = data['user_id']
                     # Firebase에서 사용자 조회
-                    current_user = firebase_service.get_document('users', user_id)
+                    current_user = fb_doc.get_user(user_id)
                 except Exception as e:
                     current_user = None
             else:
@@ -420,22 +318,14 @@ def set_route(app: Flask, model, device):
 
                     # Firebase에 Catch 데이터 저장
                     user_ref = firebase_service.db.document(f'users/{current_user["id"]}')
-                    catch_data = {
-                        'user_ref': user_ref,
-                        'species_id': detected_species.get('species_id') if detected_species else None,
-                        'images': image_urls,  # photo_url -> images 맵으로 변경
-                        'detect_data': detections,
-                        'catch_date': datetime.now(),
-                        'task_id': task_id,  # UUID로 생성
-                        'fish_size_cm': None,
-                        'weight_kg': None,
-                        'length_cm': None,
-                        'latitude': None,
-                        'longitude': None,
-                        'memo': None,
-                        'last_updated': datetime.now()
-                    }
-                    catch_doc_id = firebase_service.create_document('catches', catch_data)
+                    catch_data = schemas.create_catch_schema(
+                        user_ref=user_ref,
+                        species_id=detected_species.get('species_id') if detected_species else None,
+                        images=image_urls,
+                        detections=detections,
+                        task_id=task_id
+                    )
+                    catch_doc_id = fb_doc.create_catch(catch_data)
                     response_data = {
                         'id': catch_doc_id,
                         'detections': detections,
@@ -448,7 +338,7 @@ def set_route(app: Flask, model, device):
                     
                 else:
                     # Update existing catch with Firebase Storage
-                    existing_catch = firebase_service.get_document('catches', catch_id)
+                    existing_catch = fb_doc.get_catch(catch_id)
                     user_ref = firebase_service.db.document(f'users/{current_user["id"]}')
                     if existing_catch and existing_catch.get('user_ref') == user_ref:
                         # 기존 task_id 사용 또는 새로 생성
@@ -476,7 +366,7 @@ def set_route(app: Flask, model, device):
                             'catch_date': datetime.now(),
                             'last_updated': datetime.now()
                         }
-                        firebase_service.update_document('catches', catch_id, update_data)
+                        fb_doc.update_catch(catch_id, update_data)
                         response_data = {
                             'id': catch_id,
                             'detections': detections,
@@ -532,7 +422,7 @@ def set_route(app: Flask, model, device):
     @token_required
     def profile(user_id):
         # Firebase에서 사용자 조회
-        current_user = firebase_service.get_document('users', user_id)
+        current_user = fb_doc.get_user(user_id)
 
         # TO-DO : Add login route
         if not current_user:
@@ -646,21 +536,12 @@ def set_route(app: Flask, model, device):
         try:
             # Firebase에 Catch 데이터 저장 with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
-            catch_data = {
-                'user_ref': user_ref,
-                'photo_url': data.get('imageUrl'),
-                'detect_data': data.get('detections'),
-                'catch_date': datetime.strptime(data.get('catch_date'), '%Y-%m-%d'),
-                'species_id': None,
-                'task_id': None,
-                'fish_size_cm': None,
-                'weight_kg': None,
-                'length_cm': None,
-                'latitude': None,
-                'longitude': None,
-                'memo': None,
-                'last_updated': datetime.now()
-            }
+            catch_data = schemas.create_manual_catch_schema(
+                user_ref=user_ref,
+                photo_url=data.get('imageUrl'),
+                detections=data.get('detections'),
+                catch_date=datetime.strptime(data.get('catch_date'), '%Y-%m-%d')
+            )
             catch_doc_id = firebase_service.create_document('catches', catch_data)
 
             new_catch_info = {
@@ -689,7 +570,7 @@ def set_route(app: Flask, model, device):
     def get_catches(user_id):
         try:
             # Firebase에서 사용자 확인
-            current_user = firebase_service.get_document('users', user_id)
+            current_user = fb_doc.get_user(user_id)
             if not current_user:
                 return error_response("요청한 유저를 찾을 수 없습니다.",
                                   "User not found",
@@ -697,7 +578,7 @@ def set_route(app: Flask, model, device):
 
             # Firebase에서 사용자의 catches 조회 with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
-            catches = firebase_service.query_collection('catches', [('user_ref', '==', user_ref)])
+            catches = fb_doc.get_user_catches(user_id)
             catches_json = []
             for catch in catches:
                 # 이미지 URL 처리 (기존 데이터 호환성)
@@ -739,7 +620,7 @@ def set_route(app: Flask, model, device):
     def get_recent_catches(user_id):
         try:
             # Firebase에서 사용자 확인
-            current_user = firebase_service.get_document('users', user_id)
+            current_user = fb_doc.get_user(user_id)
             if not current_user:
                 return error_response("요청한 유저를 찾을 수 없습니다.",
                                   "User not found",
@@ -747,7 +628,7 @@ def set_route(app: Flask, model, device):
 
             # Firebase에서 사용자의 catches 조회 with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
-            catches = firebase_service.query_collection('catches', [('user_ref', '==', user_ref)])
+            catches = fb_doc.get_user_catches(user_id)
 
             # Firebase Storage URLs만 필터링
             valid_catches = []
@@ -805,7 +686,7 @@ def set_route(app: Flask, model, device):
         data = request.get_json()
         try:
             # Firebase에서 catch 조회 - catch_id를 문자열로 변환
-            catch = firebase_service.get_document('catches', str(catch_id))
+            catch = fb_doc.get_catch(str(catch_id))
             user_ref = firebase_service.db.document(f'users/{user_id}')
             if not catch or catch.get('user_ref') != user_ref:
                 return error_response("요청에 부합하는 정보를 찾을 수 없습니다.",
@@ -862,10 +743,10 @@ def set_route(app: Flask, model, device):
 
             # Firebase 업데이트
             update_data['last_updated'] = datetime.now()
-            firebase_service.update_document('catches', str(catch_id), update_data)
+            fb_doc.update_catch(str(catch_id), update_data)
 
             # 업데이트된 데이터 가져오기
-            updated_catch = firebase_service.get_document('catches', str(catch_id))
+            updated_catch = fb_doc.get_catch(str(catch_id))
 
             # Firebase Storage 이미지 URLs 처리 (하위 호환성 유지)
             image_data = {}
@@ -911,14 +792,14 @@ def set_route(app: Flask, model, device):
     def delete_catch(user_id, catch_id):
         try:
             # Check if request-User exist
-            current_user = firebase_service.get_document('users', user_id)
+            current_user = fb_doc.get_user(user_id)
             if not current_user:
                 return error_response("요청한 대상을 찾을 수 없습니다.",
                                       "Not Found : User",
                                       404)
 
             # Check if catch exists and belongs to user
-            catch = firebase_service.get_document('catches', str(catch_id))
+            catch = fb_doc.get_catch(str(catch_id))
             user_ref = firebase_service.db.document(f'users/{user_id}')
             if not catch or catch.get('user_ref') != user_ref:
                 return error_response("요청한 대상을 찾을 수 없습니다.",
@@ -926,7 +807,7 @@ def set_route(app: Flask, model, device):
                                       404)
 
             # Firebase에서 문서 삭제
-            firebase_service.delete_document('catches', str(catch_id))
+            fb_doc.delete_catch(str(catch_id))
             return success_response("요청을 성공적으로 수행하였습니다.")
 
         except Exception as e:
@@ -955,6 +836,7 @@ def set_route(app: Flask, model, device):
             catches = []
 
             # 먼저 새로운 형식으로 검색 (images.thumb_url 또는 images.origin_url)
+            # 모든 catches 조회 - 추후 필요시 firebase_document.py에 함수 추가
             all_catches = firebase_service.query_collection('catches')
             for catch in all_catches:
                 images = catch.get('images')
@@ -1081,10 +963,10 @@ def set_route(app: Flask, model, device):
                     'address_road': spot.get('address', {}).get('road') if spot.get('address') else spot.get('address_road'),
                     'address_land': spot.get('address', {}).get('land') if spot.get('address') else spot.get('address_land'),
                     'phone_number': spot.get('phone_number'),
-                    'main_fish_species': _convert_list_to_string(spot.get('fish_species', []) if isinstance(spot.get('fish_species'), list) else spot.get('main_fish_species')),
+                    'main_fish_species': convert_list_to_string(spot.get('fish_species', []) if isinstance(spot.get('fish_species'), list) else spot.get('main_fish_species')),
                     'usage_fee': spot.get('usage_fee'),
-                    'safety_facilities': _convert_list_to_string(spot.get('facilities', {}).get('safety', []) if spot.get('facilities') else spot.get('safety_facilities')),
-                    'convenience_facilities': _convert_list_to_string(spot.get('facilities', {}).get('convenience', []) if spot.get('facilities') else spot.get('convenience_facilities')),
+                    'safety_facilities': convert_list_to_string(spot.get('facilities', {}).get('safety', []) if spot.get('facilities') else spot.get('safety_facilities')),
+                    'convenience_facilities': convert_list_to_string(spot.get('facilities', {}).get('convenience', []) if spot.get('facilities') else spot.get('convenience_facilities')),
                 }
                 return success_response("요청을 성공적으로 처리하였습니다", 
                                         location)
@@ -1124,7 +1006,7 @@ def set_route(app: Flask, model, device):
             
             try:
                 # Firebase에서 사용자 조회
-                current_user = firebase_service.get_document('users', user_id)
+                current_user = fb_doc.get_user(user_id)
                 if not current_user:
                     return error_response("요청한 정보를 찾을수 없습니다.",
                                   "Not Found : User",
@@ -1434,7 +1316,7 @@ def set_route(app: Flask, model, device):
             per_page = request.args.get('per_page', 10, type=int)
 
             # Firebase에서 모든 게시물 조회 (created_at 내림차순)
-            posts = firebase_service.query_collection('posts', order_by='-created_at')
+            posts = fb_doc.get_all_posts(order_by='-created_at')
 
             total = len(posts)
             offset = (page - 1) * per_page
@@ -1452,16 +1334,16 @@ def set_route(app: Flask, model, device):
                     user = firebase_service.get_document('users', post.get('user_id'))
 
                 # 좋아요 조회 - username으로 직접 확인
-                current_user = firebase_service.get_document('users', user_id)
+                current_user = fb_doc.get_user(user_id)
                 username = current_user.get('username') if current_user else user_id
                 like_doc = firebase_service.db.collection('posts').document(post['id']).collection('likes').document(username).get()
                 is_liked = like_doc.exists
 
                 # 전체 좋아요 수 조회
-                likes = firebase_service.query_subcollection('posts', post['id'], 'likes')
+                likes = fb_doc.get_post_likes(post['id'])
 
                 # 댓글 조회
-                comments = firebase_service.query_subcollection('posts', post['id'], 'comments')
+                comments = fb_doc.get_post_comments(post['id'])
 
                 # 이미지 데이터 처리 (Firebase Storage 형식)
                 images = post.get('images', [])
@@ -1538,14 +1420,12 @@ def set_route(app: Flask, model, device):
 
             # Create new post data with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
-            post_data = {
-                'user_ref': user_ref,
-                'title': title,
-                'content': content,
-                'images': uploaded_images,  # 이제 각 이미지는 {thumb_url, origin_url} 맵
-                'created_at': datetime.now(),
-                'updated_at': datetime.now()
-            }
+            post_data = schemas.create_post_schema(
+                user_ref=user_ref,
+                title=title,
+                content=content,
+                images=uploaded_images
+            )
 
             # Firebase에 게시물 저장
             post_id = firebase_service.create_document('posts', post_data)
@@ -1615,10 +1495,10 @@ def set_route(app: Flask, model, device):
             is_liked = like_doc.exists
 
             # 전체 좋아요 수 조회
-            likes = firebase_service.query_subcollection('posts', str(post_id), 'likes')
+            likes = fb_doc.get_post_likes(str(post_id))
 
             # 댓글 조회
-            comments = firebase_service.query_subcollection('posts', str(post_id), 'comments')
+            comments = fb_doc.get_post_comments(str(post_id))
 
             # 이미지 데이터 처리 (Firebase Storage 형식)
             images_data = post.get('images', [])
@@ -1756,37 +1636,21 @@ def set_route(app: Flask, model, device):
                                     'Not Found',
                                     404)
 
-            # 좋아요 서브컬렉션에서 현재 사용자의 좋아요 확인
-            user_ref = firebase_service.db.document(f'users/{user_id}')
-            current_user = firebase_service.get_document('users', user_id)
+            # 사용자 정보 조회
+            current_user = fb_doc.get_user(user_id)
             username = current_user.get('username') if current_user else user_id
 
-            # username으로 직접 like 문서 확인
-            existing_like = firebase_service.db.collection('posts').document(str(post_id)).collection('likes').document(username).get()
+            # 좋아요 토글
+            result = fb_doc.toggle_like(str(post_id), username)
 
-            if existing_like.exists:
-                # 좋아요 취소 - username으로 직접 삭제
-                firebase_service.delete_subcollection_document('posts', str(post_id), 'likes', username)
-                # 업데이트된 좋아요 수 조회
-                updated_likes = firebase_service.query_subcollection('posts', str(post_id), 'likes')
-                return success_response('좋아요가 취소되었습니다.',
-                                        data={'is_liked': False,
-                                              'likes_count': len(updated_likes)})
-            else:
-                # 좋아요 추가 - 사용자 정보 조회
-                current_user = firebase_service.get_document('users', user_id)
-                username = current_user.get('username') if current_user else user_id
-
-                like_data = {
-                    'user_ref': user_ref,
-                    'created_at': datetime.now()
-                }
-                firebase_service.create_subcollection_document('posts', str(post_id), 'likes', like_data, username)
-                # 업데이트된 좋아요 수 조회
-                updated_likes = firebase_service.query_subcollection('posts', str(post_id), 'likes')
+            if result['liked']:
                 return success_response('좋아요가 추가되었습니다.',
                                         data={'is_liked': True,
-                                              'likes_count': len(updated_likes)})
+                                              'likes_count': result['likes_count']})
+            else:
+                return success_response('좋아요가 취소되었습니다.',
+                                        data={'is_liked': False,
+                                              'likes_count': result['likes_count']})
 
         except Exception as e:
             logging.error(f"Error toggling like for post {post_id}: {str(e)}")
@@ -1806,7 +1670,7 @@ def set_route(app: Flask, model, device):
                                       404)
 
             # 댓글 서브컬렉션에서 댓글들 조회 (created_at 내림차순)
-            comments = firebase_service.query_subcollection('posts', str(post_id), 'comments')
+            comments = fb_doc.get_post_comments(str(post_id))
 
             # created_at으로 정렬 (Firebase에서 정렬이 아닌 경우 Python에서 정렬)
             comments.sort(key=lambda x: x.get('created_at', datetime.min), reverse=True)
@@ -1865,14 +1729,13 @@ def set_route(app: Flask, model, device):
 
             # 댓글 데이터 준비 with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
-            comment_data = {
-                'user_ref': user_ref,
-                'content': data['content'],
-                'created_at': datetime.now()
-            }
+            comment_data = schemas.create_comment_schema(
+                user_ref=user_ref,
+                content=data['content']
+            )
 
             # Firebase 댓글 서브컬렉션에 댓글 추가
-            comment_id = firebase_service.create_subcollection_document('posts', str(post_id), 'comments', comment_data)
+            comment_id = fb_doc.add_comment(str(post_id), comment_data)
 
             # 사용자 정보 조회
             user = firebase_service.get_document('users', user_id)
@@ -1899,7 +1762,7 @@ def set_route(app: Flask, model, device):
     def get_top_posts():
         try:
             # Firebase에서 모든 게시물 조회
-            all_posts = firebase_service.query_collection('posts')
+            all_posts = fb_doc.get_all_posts()
 
             if not all_posts:
                 return success_response("요청을 성공적으로 수행하였습니다", [])
@@ -1907,7 +1770,7 @@ def set_route(app: Flask, model, device):
             # 각 게시물에 대해 좋아요 수 계산 및 정렬
             posts_with_likes = []
             for post in all_posts:
-                likes = firebase_service.query_subcollection('posts', post['id'], 'likes')
+                likes = fb_doc.get_post_likes(post['id'])
                 likes_count = len(likes)
                 posts_with_likes.append({
                     'post': post,
@@ -1934,7 +1797,7 @@ def set_route(app: Flask, model, device):
                 else:
                     # 기존 방식: user_id 사용 (하위 호환성)
                     user = firebase_service.get_document('users', post.get('user_id'))
-                comments = firebase_service.query_subcollection('posts', post['id'], 'comments')
+                comments = fb_doc.get_post_comments(post['id'])
 
                 # 이미지 데이터 처리 (Firebase Storage 형식)
                 images = post.get('images', [])
