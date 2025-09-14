@@ -1,5 +1,5 @@
 # Resource files
-backend/app/data/*
+backend/data/*
 **/.env
 **/node_modules/*
 **/package-lock.json
