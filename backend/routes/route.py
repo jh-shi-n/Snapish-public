@@ -20,15 +20,8 @@ from services.lunar_tide_cycle_info import get_tide_cycle, calculate_moon_phase
 from services.openai_assistant import assistant_talk_request, assistant_talk_get
 from utils import allowed_file, optimize_image, get_full_url, success_response, error_response, custom_sort_key
 
-# Firebase imports (MySQL 대체)
+# Firebase
 from services.firebase_service import get_firebase_service
-
-# 기존 모델 imports 제거
-# from models.model import (
-#     Session,
-#     User, Catch, AIConsent, CommunicationBoard, PostLike,
-#     PostComment, FishingPlace, TidalObservation, FishSpecies
-# )
 
 def set_route(app: Flask, model, device):
     # Firebase 서비스 초기화
@@ -42,6 +35,27 @@ def set_route(app: Flask, model, device):
             return data
         else:
             return ''
+
+    def format_firebase_date(date_value):
+        """Firebase 타임스탬프를 문자열로 변환하는 헬퍼 함수"""
+        if date_value is None:
+            return None
+
+        try:
+            # Firebase 타임스탬프인 경우
+            if hasattr(date_value, 'to_pydatetime'):
+                return date_value.to_pydatetime().strftime('%Y-%m-%d')
+            # Python datetime 객체인 경우
+            elif hasattr(date_value, 'strftime'):
+                return date_value.strftime('%Y-%m-%d')
+            # 문자열인 경우
+            elif isinstance(date_value, str):
+                return date_value
+            else:
+                return None
+        except Exception as e:
+            print(f"Date formatting error: {e}")
+            return None
     # Base Page
     @app.route('/')
     def hello():
@@ -154,17 +168,16 @@ def set_route(app: Flask, model, device):
                 # 토큰 생성
                 access_payload = {
                     'user_id': user['id'],  # Firebase 문서 ID
-                    'exp': datetime.utcnow() + timedelta(minutes=30)
+                    'exp': datetime.now() + timedelta(minutes=30)
                 }
                 access_token = jwt.encode(access_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
 
                 refresh_payload = {
                     'user_id': user['id'],
-                    'exp': datetime.utcnow() + timedelta(days=7)
+                    'exp': datetime.now() + timedelta(days=7)
                 }
                 refresh_token = jwt.encode(refresh_payload, current_app.config["SECRET_KEY"], algorithm='HS256')
 
-                print(datetime.utcnow())
                 print(access_token)
                 print(refresh_token)
 
@@ -209,7 +222,7 @@ def set_route(app: Flask, model, device):
         try:
             decoded = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
             exp_time = datetime.fromtimestamp(decoded["exp"])
-            if exp_time < datetime.utcnow():
+            if exp_time < datetime.now():
                 return jsonify({"valid": False}), 200  # 만료됨
             return jsonify({"valid": True}), 200  # 유효함
         except jwt.ExpiredSignatureError:
@@ -247,7 +260,7 @@ def set_route(app: Flask, model, device):
                                       401)
 
             new_access_token = jwt.encode(
-                {"user_id": user['id'], "exp": datetime.utcnow() + timedelta(minutes=1)},
+                {"user_id": user['id'], "exp": datetime.now() + timedelta(minutes=1)},
                 current_app.config["SECRET_KEY"],
                 algorithm="HS256"
             )
@@ -654,7 +667,7 @@ def set_route(app: Flask, model, device):
                         'id': catch_doc_id,
                         'imageUrl': catch_data['photo_url'],
                         'detections': catch_data['detect_data'],
-                        'catch_date': catch_data['catch_date'].strftime('%Y-%m-%d'),
+                        'catch_date': format_firebase_date(catch_data['catch_date']),
                         'weight_kg': catch_data['weight_kg'],
                         'length_cm': catch_data['length_cm'],
                         'latitude': catch_data['latitude'],
@@ -703,7 +716,7 @@ def set_route(app: Flask, model, device):
                     'imageUrl': image_url,  # 썸네일 URL 우선
                     'images': images_data,  # 원본/썸네일 모두 포함
                     'detections': catch.get('detect_data'),
-                    'catch_date': catch.get('catch_date').strftime('%Y-%m-%d') if catch.get('catch_date') else None,
+                    'catch_date': format_firebase_date(catch.get('catch_date')),
                     'weight_kg': float(catch['weight_kg']) if catch.get('weight_kg') else None,
                     'length_cm': float(catch['length_cm']) if catch.get('length_cm') else None,
                     'latitude': float(catch['latitude']) if catch.get('latitude') else None,
@@ -721,7 +734,72 @@ def set_route(app: Flask, model, device):
                                   "Internal Server Error",
                                   500)
 
-    @app.route('/api/catches/<int:catch_id>', methods=['PUT'])
+    @app.route('/api/catches/recent', methods=['GET'])
+    @token_required
+    def get_recent_catches(user_id):
+        try:
+            # Firebase에서 사용자 확인
+            current_user = firebase_service.get_document('users', user_id)
+            if not current_user:
+                return error_response("요청한 유저를 찾을 수 없습니다.",
+                                  "User not found",
+                                  404)
+
+            # Firebase에서 사용자의 catches 조회 with user reference
+            user_ref = firebase_service.db.document(f'users/{user_id}')
+            catches = firebase_service.query_collection('catches', [('user_ref', '==', user_ref)])
+
+            # Firebase Storage URLs만 필터링
+            valid_catches = []
+            for catch in catches:
+                # Firebase Storage 이미지가 있는 catches만 필터링
+                images = catch.get('images')
+                if images and isinstance(images, dict) and images.get('thumb_url', '').startswith('https://storage.googleapis.com/'):
+                    catch_data = {
+                        'id': catch['id'],
+                        'imageUrl': images.get('thumb_url'),  # 썸네일 URL
+                        'images': images,  # 원본/썸네일 모두 포함
+                        'detections': catch.get('detect_data'),
+                        'catch_date': format_firebase_date(catch.get('catch_date')),
+                        'weight_kg': float(catch['weight_kg']) if catch.get('weight_kg') else None,
+                        'length_cm': float(catch['length_cm']) if catch.get('length_cm') else None,
+                        'latitude': float(catch['latitude']) if catch.get('latitude') else None,
+                        'longitude': float(catch['longitude']) if catch.get('longitude') else None,
+                        'memo': catch.get('memo')
+                    }
+                    valid_catches.append(catch_data)
+
+            # catch_date (Firebase timestamp) 기준으로 최신순 정렬 - 원본 catches에서 정렬
+            def sort_key(catch):
+                catch_date = catch.get('catch_date')
+                if catch_date:
+                    # Firebase timestamp인 경우 처리
+                    if hasattr(catch_date, 'timestamp'):
+                        return catch_date.timestamp()
+                    elif hasattr(catch_date, 'seconds'):
+                        # Firebase timestamp는 seconds와 nanoseconds를 가짐
+                        nanoseconds = getattr(catch_date, 'nanoseconds', 0)
+                        return catch_date.seconds + (nanoseconds / 1000000000)
+                    elif isinstance(catch_date, (int, float)):
+                        return catch_date
+                return 0  # 최소값
+
+            # 원본 catches 정렬 후 필터링
+            catches.sort(key=sort_key, reverse=True)
+
+            # 최신 20개만 반환 (성능 최적화)
+            valid_catches = valid_catches[:20]
+
+            # Fetch recent catches with Firebase Storage URLs only
+            return success_response("요청이 성공적으로 처리되었습니다.",
+                                    valid_catches)
+
+        except Exception as e:
+            return error_response("요청 진행 중 오류가 발생하였습니다",
+                                  "Internal Server Error",
+                                  500)
+
+    @app.route('/api/catches/<catch_id>', methods=['PUT'])
     @token_required
     def update_catch(user_id, catch_id):
         data = request.get_json()
@@ -812,7 +890,7 @@ def set_route(app: Flask, model, device):
             update_catch_info = {
                                 'id': catch_id,
                                 'detections': updated_catch.get('detect_data'),
-                                'catch_date': updated_catch.get('catch_date').strftime('%Y-%m-%d') if updated_catch.get('catch_date') else None,
+                                'catch_date': format_firebase_date(updated_catch.get('catch_date')),
                                 'weight_kg': float(updated_catch['weight_kg']) if updated_catch.get('weight_kg') else None,
                                 'length_cm': float(updated_catch['length_cm']) if updated_catch.get('length_cm') else None,
                                 'latitude': float(updated_catch['latitude']) if updated_catch.get('latitude') else None,
@@ -828,7 +906,7 @@ def set_route(app: Flask, model, device):
                                   f'Internal Server Error :  {str(e)}',
                                   500)
 
-    @app.route('/api/catches/<int:catch_id>', methods=['DELETE'])
+    @app.route('/api/catches/<catch_id>', methods=['DELETE'])
     @token_required
     def delete_catch(user_id, catch_id):
         try:
