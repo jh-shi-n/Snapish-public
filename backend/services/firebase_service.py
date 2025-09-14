@@ -139,7 +139,7 @@ class FirebaseService:
         # 필터 적용
         if filters:
             for field, operator, value in filters:
-                query = query.where(field, operator, value)
+                query = query.where(filter=firestore.FieldFilter(field, operator, value))
 
         # 정렬 적용
         if order_by:
@@ -248,7 +248,7 @@ class FirebaseService:
 
         if filters:
             for field, operator, value in filters:
-                query = query.where(field, operator, value)
+                query = query.where(filter=firestore.FieldFilter(field, operator, value))
 
         docs = query.stream()
         results = []
@@ -302,7 +302,7 @@ class FirebaseService:
 
         if filters:
             for field, operator, value in filters:
-                query = query.where(field, operator, value)
+                query = query.where(filter=firestore.FieldFilter(field, operator, value))
 
         docs = query.stream()
         results = []
