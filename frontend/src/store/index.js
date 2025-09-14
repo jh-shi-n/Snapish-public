@@ -208,6 +208,33 @@ export default createStore({
       }
     },
     // Authentication actions
+    // Firebase Auth 로그인 후 ID Token을 설정하는 action
+    async setAuth({ commit }, { user, idToken }) {
+      try {
+        // ID Token과 사용자 정보 저장
+        localStorage.setItem("token", idToken);
+
+        // Firebase 사용자 정보 저장
+        const userData = {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName
+        };
+
+        localStorage.setItem("firebaseUser", JSON.stringify(userData));
+
+        commit("setAuth", {
+          isAuthenticated: true,
+          user: userData,
+          token: idToken,
+        });
+      } catch (error) {
+        console.error("Set auth error:", error);
+        throw error;
+      }
+    },
+
+    // 기존 로그인 action (호환성 유지)
     async login({ commit }, { username, password }) {
       try {
         const response = await axios.post("/api/login", { username, password });

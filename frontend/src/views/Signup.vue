@@ -26,14 +26,15 @@
 <script setup>
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useStore } from 'vuex';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '@/firebase/config';
+import axios from 'axios';
 
 const username = ref('');
 const email = ref('');
 const password = ref('');
 const confirmPassword = ref('');
 const router = useRouter();
-const store = useStore();
 
 const handleSignup = async () => {
     if (password.value !== confirmPassword.value) {
@@ -42,23 +43,53 @@ const handleSignup = async () => {
     }
 
     try {
-        await store.dispatch('signup', {
-            username: username.value,
-            email: email.value,
-            password: password.value,
+        // Firebase Auth에 사용자 생성
+        const userCredential = await createUserWithEmailAndPassword(
+            auth,
+            email.value,
+            password.value
+        );
+
+        // ID Token 획득
+        const idToken = await userCredential.user.getIdToken();
+
+        // 백엔드 API 호출하여 사용자 정보 저장
+        await axios.post('/api/signup', {
+            idToken: idToken,
+            username: username.value
         });
 
+        alert('회원가입이 완료되었습니다.');
         router.push('/login');
     } catch (error) {
-        if (error.response.status === 409) {
-            alert(`회원가입 실패: ${ error.response.data.message }`);
-            console.error('회원가입 오류:', error);
-        } else if (error.response.status === 400) {
-            alert('회원가입 실패: 입력된 정보가 올바르지 않습니다.');
-            console.error('회원가입 오류:', error);
+        console.error('회원가입 오류:', error);
+
+        if (error.code) {
+            // Firebase Auth 에러
+            switch (error.code) {
+                case 'auth/email-already-in-use':
+                    alert('이미 사용 중인 이메일입니다.');
+                    break;
+                case 'auth/invalid-email':
+                    alert('유효하지 않은 이메일 형식입니다.');
+                    break;
+                case 'auth/weak-password':
+                    alert('비밀번호는 최소 6자 이상이어야 합니다.');
+                    break;
+                default:
+                    alert('회원가입 실패: ' + error.message);
+            }
+        } else if (error.response) {
+            // 백엔드 API 에러
+            if (error.response.status === 409) {
+                alert(`회원가입 실패: ${error.response.data.message}`);
+            } else if (error.response.status === 400) {
+                alert('회원가입 실패: 입력된 정보가 올바르지 않습니다.');
+            } else {
+                alert('회원가입 실패: 서버 오류');
+            }
         } else {
-            alert('회원가입 실패: 서버 오류');
-            console.error('회원가입 오류:', error);
+            alert('회원가입 실패: 알 수 없는 오류가 발생했습니다.');
         }
     }
 };
