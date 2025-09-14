@@ -120,15 +120,16 @@ class FirebaseService:
             return False
 
     def query_collection(self, collection_name: str, filters: List[tuple] = None,
-                        order_by: str = None, limit: int = None) -> List[Dict[str, Any]]:
+                        order_by: str = None, limit: int = None, start_after=None) -> List[Dict[str, Any]]:
         """
-        컬렉션 쿼리
+        컬렉션 쿼리 (페이지네이션 지원)
 
         Args:
             collection_name: 컬렉션 이름
             filters: 필터 조건 리스트 [(field, operator, value), ...]
             order_by: 정렬 필드
             limit: 결과 개수 제한
+            start_after: 페이지네이션 시작점 (DocumentSnapshot)
 
         Returns:
             문서 리스트
@@ -147,6 +148,10 @@ class FirebaseService:
             else:
                 query = query.order_by(order_by, direction=firestore.Query.ASCENDING)
 
+        # 페이지네이션 커서 적용
+        if start_after:
+            query = query.start_after(start_after)
+
         # 제한 적용
         if limit:
             query = query.limit(limit)
@@ -160,6 +165,73 @@ class FirebaseService:
             results.append(data)
 
         return results
+
+    def batch_get_documents(self, doc_refs: List) -> List[Optional[Dict[str, Any]]]:
+        """
+        배치로 여러 문서 조회 (최대 100개)
+
+        Args:
+            doc_refs: DocumentReference 리스트
+
+        Returns:
+            문서 데이터 리스트 (존재하지 않는 문서는 None)
+        """
+        if not doc_refs:
+            return []
+
+        # Firestore 배치 get 제한: 100개
+        if len(doc_refs) > 100:
+            raise ValueError("배치 조회는 최대 100개 문서까지 가능합니다")
+
+        docs = self.db.get_all(doc_refs)
+        results = []
+        for doc in docs:
+            if doc.exists:
+                data = doc.to_dict()
+                data['id'] = doc.id
+                results.append(data)
+            else:
+                results.append(None)
+
+        return results
+
+    def batch_write_operations(self, operations: List[Dict[str, Any]]) -> bool:
+        """
+        배치 쓰기 작업 수행
+
+        Args:
+            operations: 작업 리스트 [{'type': 'create|update|delete', 'ref': doc_ref, 'data': dict}, ...]
+
+        Returns:
+            성공 여부
+        """
+        if not operations:
+            return True
+
+        # Firestore 배치 write 제한: 500개
+        if len(operations) > 500:
+            raise ValueError("배치 쓰기는 최대 500개 작업까지 가능합니다")
+
+        try:
+            batch = self.db.batch()
+
+            for op in operations:
+                op_type = op['type']
+                doc_ref = op['ref']
+
+                if op_type == 'create' or op_type == 'set':
+                    batch.set(doc_ref, op['data'])
+                elif op_type == 'update':
+                    batch.update(doc_ref, op['data'])
+                elif op_type == 'delete':
+                    batch.delete(doc_ref)
+                else:
+                    raise ValueError(f"지원하지 않는 작업 타입: {op_type}")
+
+            batch.commit()
+            return True
+        except Exception:
+            return False
 
     def query_collection_group(self, collection_group_name: str, filters: List[tuple] = None) -> List[Dict[str, Any]]:
         """
@@ -368,6 +440,79 @@ class FirebaseService:
         return {
             'thumb_url': thumb_url,
             'origin_url': origin_url
+        }
+
+    def create_avatar_thumbnail(self, image_data: bytes) -> tuple:
+        """
+        아바타용 썸네일 생성 (100x100px 고정)
+
+        Args:
+            image_data: 이미지 바이트 데이터
+
+        Returns:
+            tuple: (original_data, thumbnail_data)
+        """
+        # 원본 이미지
+        original = Image.open(io.BytesIO(image_data)).convert('RGB')
+
+        # 원본 이미지를 바이트로 변환 (JPEG, 95% 품질)
+        original_io = io.BytesIO()
+        original.save(original_io, format='JPEG', quality=95)
+        original_data = original_io.getvalue()
+
+        # 100x100px 정사각형 썸네일 생성
+        # 중앙 크롭 방식으로 정사각형 만들기
+        width, height = original.size
+        min_dimension = min(width, height)
+
+        # 중앙에서 정사각형으로 자르기
+        left = (width - min_dimension) // 2
+        top = (height - min_dimension) // 2
+        right = left + min_dimension
+        bottom = top + min_dimension
+
+        square_img = original.crop((left, top, right, bottom))
+
+        # 100x100으로 리사이즈
+        thumbnail = square_img.resize((100, 100), Image.Resampling.LANCZOS)
+
+        # 썸네일을 바이트로 변환
+        thumb_io = io.BytesIO()
+        thumbnail.save(thumb_io, format='JPEG', quality=85)
+        thumb_data = thumb_io.getvalue()
+
+        return original_data, thumb_data
+
+    def upload_avatar_with_thumbnail(self, image_data: bytes, user_id: str, current_version: int = 0) -> Dict[str, Any]:
+        """
+        아바타 이미지 업로드 (원본 + 100x100 썸네일)
+
+        Args:
+            image_data: 이미지 바이트 데이터
+            user_id: 사용자 ID
+            current_version: 현재 버전 (기존 아바타가 있는 경우)
+
+        Returns:
+            dict: {'origin': str, 'thumb': str, 'version': int}
+        """
+        # 새 버전 계산
+        new_version = current_version + 1
+
+        # 원본 및 썸네일 생성
+        original_data, thumbnail_data = self.create_avatar_thumbnail(image_data)
+
+        # Storage 경로 생성
+        origin_path = f"avatars/origin_{user_id}_v{new_version}.jpg"
+        thumb_path = f"avatars/thumb_{user_id}_v{new_version}.jpg"
+
+        # Storage에 업로드
+        origin_url = self.upload_image_to_storage(original_data, origin_path, 'image/jpeg')
+        thumb_url = self.upload_image_to_storage(thumbnail_data, thumb_path, 'image/jpeg')
+
+        return {
+            'origin': origin_url,
+            'thumb': thumb_url,
+            'version': new_version
         }
 
     def delete_image_from_storage(self, storage_path: str) -> bool:

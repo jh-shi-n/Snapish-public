@@ -487,11 +487,18 @@ export default {
       }
     }
 
-    const getAvatarImageUrl = (url) => {
-      if (!url) return DEFAULT_AVATAR
-      if (url.startsWith('/uploads')) return `/api${url}`
-      if (url.startsWith('data:')) return url
-      return `${url}`
+    const getAvatarImageUrl = (avatar) => {
+      const baseUrl = process.env.VUE_APP_BASE_URL
+      if (!avatar) return DEFAULT_AVATAR
+      // 기존 방식 (문자열): "/uploads/avatars/filename.jpg"
+      if (typeof avatar === 'string') {
+        if (avatar.startsWith('/uploads')) return `${baseUrl}${avatar}`
+        if (avatar.startsWith('data:')) return avatar
+        return avatar
+      }
+      // 새로운 방식 (객체): {origin: "...", thumb: "...", version: 1}
+      if (typeof avatar === 'object' && avatar.thumb) return avatar.thumb
+      return DEFAULT_AVATAR
     }
 
     const onImageLoad = (event) => {

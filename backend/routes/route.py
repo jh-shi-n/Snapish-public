@@ -9,7 +9,6 @@ import os
 import logging
 import base64
 import uuid
-import jwt
 import io
 import requests
 
@@ -18,7 +17,7 @@ from decorator import token_required
 from services.weather_service import get_sea_weather_by_seapostid, get_weather_by_coordinates
 from services.lunar_tide_cycle_info import get_tide_cycle, calculate_moon_phase
 from services.openai_assistant import assistant_talk_request, assistant_talk_get
-from utils import allowed_file, optimize_image, get_full_url, success_response, error_response, custom_sort_key
+from utils import allowed_file, optimize_image, success_response, error_response, custom_sort_key
 from utils import convert_list_to_string, format_firebase_date
 
 # Firebase
@@ -132,14 +131,8 @@ def set_route(app: Flask, model, device):
             # Firebase ID Token 검증
             decoded_token = firebase_service.verify_id_token(id_token)
             firebase_uid = decoded_token['uid']
+            username=decoded_token.get('name')
             email = decoded_token.get('email')
-
-            # Firestore에서 사용자 정보 조회 (Firebase UID 기준)
-            user = fb_doc.get_user(firebase_uid)
-            if not user:
-                return error_response("사용자 정보를 찾을 수 없습니다.",
-                                      "Not Found",
-                                      404)
 
             # 응답 데이터 구성
             success_login_data = {
@@ -147,8 +140,8 @@ def set_route(app: Flask, model, device):
                 'token': id_token,  # Firebase ID Token을 그대로 사용
                 'user': {
                     'user_id': firebase_uid,  # Firebase UID 사용
-                    'username': user['username'],
-                    'email': user['email'],
+                    'username': username,
+                    'email': email,
                 }
             }
 
@@ -286,19 +279,9 @@ def set_route(app: Flask, model, device):
                                         "No content",
                                         204)
         try:
-            # 토큰 확인
-            token = request.headers.get('Authorization')
-            if token:
-                token = token.split(' ')[1]
-                try:
-                    data = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=['HS256'])
-                    user_id = data['user_id']
-                    # Firebase에서 사용자 조회
-                    current_user = fb_doc.get_user(user_id)
-                except Exception as e:
-                    current_user = None
-            else:
-                current_user = None
+            # @token_required 데코레이터에서 이미 Firebase UID를 user_id로 전달받음
+            # Firebase에서 사용자 조회
+            current_user = fb_doc.get_user(user_id)
 
             if current_user:
                 # Check if catchId is provided in the request
@@ -492,43 +475,6 @@ def set_route(app: Flask, model, device):
                 return error_response(f"서버 오류: {str(e)}",
                                       "Internal Server Error",
                                       500)
-
-    # # TO-DO : 현재 사용되지않는 기능, 사용할거면 Home의 updateDisplayCaches에 반영시켜야함
-    # @app.route('/recent-activities', methods=['GET', 'POST'])
-    # @token_required
-    # def recent_activities(user_id):
-    #     session = Session()
-        
-    #     try:
-    #         current_user = session.query(User).filter_by(user_id=user_id).first()
-    #         if not current_user:
-    #             session.close()
-    #             return error_response("유저를 찾을 수 없습니다",
-    #                                 "Not Found",
-    #                                 404)
-
-    #         # 최근 활동을 조회 (예: 데이터베이스에서 최근 5개 캐치를 가져오기)
-    #         activities = session.query(Catch).filter_by(user_id=current_user.user_id).order_by(Catch.catch_date.desc()).limit(5).all()
-    #         session.close()
-            
-    #         recent_activities = [
-    #             {
-    #                 'fish': catch.species.name if catch.species else '알 수 없음',
-    #                 'location': catch.location.address if catch.location else '알 수 없음',
-    #                 'date': catch.catch_date.strftime('%Y-%m-%d'),
-    #                 'image': catch.photo_url or '/placeholder.svg?height=80&width=80',
-    #             }
-    #             for catch in activities
-    #         ]
-            
-    #         return success_response("요청이 성공적으로 처리되었습니다.",
-    #                                 recent_activities)
-    #     # jsonify({'activities': recent_activities})
-
-    #     except:
-    #         pass
-    #     finally:
-    #         session.close()
             
 
     @app.route('/api/catches', methods=['POST'])
@@ -817,14 +763,6 @@ def set_route(app: Flask, model, device):
                                 "Internal Server Error",
                                 500)
 
-    @app.route('/api/uploads/<path:filename>', methods=['GET', 'POST'])
-    def uploaded_file(filename):
-        response = send_from_directory('uploads', filename)
-        # 캐시 컨트롤 헤더 추가
-        response.headers['Cache-Control'] = 'public, max-age=31536000'  # 1년
-        response.headers['Vary'] = 'Accept-Encoding'
-        return response
-
     @app.route('/api/predict/save', methods=['GET', 'POST'])
     @token_required
     def get_detections(user_id):
@@ -1004,48 +942,76 @@ def set_route(app: Flask, model, device):
     @app.route('/api/profile/avatar', methods=['POST'])
     @token_required
     def upload_avatar(user_id):
-        # Check request result 
+        # 파일 존재 여부 확인
         if 'avatar' not in request.files:
-            return error_response("잘못된 요청입니다.",
+            return error_response("아바타 파일이 필요합니다.",
                                   "Bad Request",
                                   400)
+
         file = request.files['avatar']
-        
+
         if file.filename == '':
-            return error_response("잘못된 요청입니다.",
+            return error_response("파일이 선택되지 않았습니다.",
                                   "Bad Request",
                                   400)
-        
-        # After checking file, update profile images
-        if file and allowed_file(file.filename):
-            filename = secure_filename(f"{user_id}_{uuid.uuid4().hex}.jpg")
-            file_path = os.path.join(current_app.config["AVATAR_UPLOAD_FOLDER"], filename)
-            file.save(file_path)
-            
-            try:
-                # Firebase에서 사용자 조회
-                current_user = fb_doc.get_user(user_id)
-                if not current_user:
-                    return error_response("요청한 정보를 찾을수 없습니다.",
-                                  "Not Found : User",
-                                  404)
 
-                # 사용자의 아바타 URL 업데이트
-                avatar_url = f"/uploads/avatars/{filename}"
-                firebase_service.update_document('users', user_id, {'avatar': avatar_url})
+        # 파일 크기 검증 (5MB 제한)
+        MAX_FILE_SIZE = 5 * 1024 * 1024  # 5MB
+        file.seek(0, os.SEEK_END)
+        file_size = file.tell()
+        file.seek(0)  # 포인터를 다시 처음으로
 
-            except Exception as e:
-                return error_response("요청 수행 중 오류가 발생하였습니다.",
+        if file_size > MAX_FILE_SIZE:
+            return error_response("파일 크기가 5MB를 초과합니다.",
+                                  "Request Entity Too Large",
+                                  413)
+
+        # 파일 형식 검증 (JPG, PNG만 허용)
+        allowed_extensions = {'jpg', 'jpeg', 'png'}
+        file_ext = file.filename.rsplit('.', 1)[1].lower() if '.' in file.filename else ''
+
+        if file_ext not in allowed_extensions:
+            return error_response("JPG, PNG 형식만 업로드 가능합니다.",
+                                  "Unsupported Media Type",
+                                  415)
+
+        try:
+            # 이미지 파일 유효성 검증 (PIL로 실제 이미지 파일인지 확인)
+            file_data = file.read()
+            file.seek(0)  # 포인터 리셋
+
+            # PIL로 이미지 파일 검증
+            Image.open(io.BytesIO(file_data))
+
+            # Firebase에서 현재 사용자 조회
+            current_user = fb_doc.get_user(user_id)
+            if not current_user:
+                return error_response("사용자를 찾을 수 없습니다.",
+                                    "Not Found",
+                                    404)
+
+            # 기존 아바타 버전 확인
+            current_avatar = current_user.get('avatar')
+            current_version = 0
+            if current_avatar and isinstance(current_avatar, dict):
+                current_version = current_avatar.get('version', 0)
+
+            # Firebase Storage에 아바타 업로드
+            avatar_data = firebase_service.upload_avatar_with_thumbnail(
+                file_data, user_id, current_version
+            )
+
+            # 사용자 document 업데이트
+            firebase_service.update_document('users', user_id, {'avatar': avatar_data})
+
+            return success_response("아바타가 성공적으로 업로드되었습니다.",
+                                  avatar_data)
+
+        except Exception as e:
+            print(f"Avatar upload error: {str(e)}")  # 디버깅용 로그
+            return error_response("아바타 업로드 중 오류가 발생했습니다.",
                                   "Internal Server Error",
                                   500)
-
-            return success_response("요청이 성공적으로 처리되었습니다.",
-                                    avatar_url,
-                                    200)
-        else:
-            return error_response("잘못된 요청입니다.",
-                                  "Bad Request : Invalid file type",
-                                  400)
         
     # Haversine 공식으로 두 지점 간 거리 계산 (미터 단위)
     def calculate_distance(lat1, lon1, lat2, lon2):
@@ -1350,14 +1316,21 @@ def set_route(app: Flask, model, device):
 
             result = []
             for post in paginated_posts:
-                # 작성자 정보 조회 - user_ref 또는 user_id 호환 처리
-                if post.get('user_ref'):
-                    # 새로운 방식: user_ref 사용
-                    user_id_from_ref = post['user_ref'].id
-                    user = firebase_service.get_document('users', user_id_from_ref)
+                # 임베딩된 사용자 정보 활용 (중복 조회 제거)
+                if post.get('user_info'):
+                    # 새로운 방식: 임베딩된 user_info 사용
+                    embedded_user = post['user_info']
+                    user = {
+                        'username': embedded_user.get('username', 'Unknown'),
+                        'avatar': embedded_user.get('avatar')
+                    }
                 else:
-                    # 기존 방식: user_id 사용 (하위 호환성)
-                    user = firebase_service.get_document('users', post.get('user_id'))
+                    # 기존 방식: 사용자 조회 (하위 호환성)
+                    if post.get('user_ref'):
+                        user_id_from_ref = post['user_ref'].id
+                        user = firebase_service.get_document('users', user_id_from_ref)
+                    else:
+                        user = firebase_service.get_document('users', post.get('user_id'))
 
                 # 좋아요 조회 - username으로 직접 확인
                 current_user = fb_doc.get_user(user_id)
@@ -1365,11 +1338,9 @@ def set_route(app: Flask, model, device):
                 like_doc = firebase_service.db.collection('posts').document(post['id']).collection('likes').document(username).get()
                 is_liked = like_doc.exists
 
-                # 전체 좋아요 수 조회
-                likes = fb_doc.get_post_likes(post['id'])
-
-                # 댓글 조회
-                comments = fb_doc.get_post_comments(post['id'])
+                # 카운터 필드에서 직접 조회 (서브컬렉션 조회 제거)
+                likes_count = post.get('likes_count', 0)
+                comments_count = post.get('comments_count', 0)
 
                 # 이미지 데이터 처리 (Firebase Storage 형식)
                 images = post.get('images', [])
@@ -1380,14 +1351,14 @@ def set_route(app: Flask, model, device):
                     'post_id': post['id'],
                     'user_id': post.get('user_id'),
                     'username': user.get('username') if user else 'Unknown',
-                    'avatar': get_full_url(user.get('avatar')) if user and user.get('avatar') else None,
+                    'avatar': user.get('avatar') if user and user.get('avatar') else None,
                     'title': post.get('title'),
                     'content': post.get('content'),
                     'images': image_urls,  # 썸네일 URL 리스트 (호환성)
                     'images_data': images_data,  # 전체 이미지 데이터
                     'created_at': post.get('created_at').isoformat() if post.get('created_at') else None,
-                    'likes_count': len(likes),
-                    'comments_count': len(comments),
+                    'likes_count': likes_count,
+                    'comments_count': comments_count,
                     'is_liked': is_liked
                 }
                 result.append(post_data)
@@ -1444,13 +1415,22 @@ def set_route(app: Flask, model, device):
                         logging.error(f"Error saving image {image.filename}: {str(e)}")
                         continue
 
-            # Create new post data with user reference
+            # Create new post data with user reference and embedded user info
             user_ref = firebase_service.db.document(f'users/{user_id}')
+
+            # 사용자 정보 조회하여 임베딩
+            user = firebase_service.get_document('users', user_id)
+            user_info = {
+                'user_id': user_id,
+                'username': user.get('username') if user else 'Unknown'
+            }
+
             post_data = schemas.create_post_schema(
                 user_ref=user_ref,
                 title=title,
                 content=content,
-                images=uploaded_images
+                images=uploaded_images,
+                user_info=user_info
             )
 
             # Firebase에 게시물 저장
@@ -1468,7 +1448,7 @@ def set_route(app: Flask, model, device):
                     'post_id': post_id,
                     'user_id': user_id,
                     'username': user.get('username') if user else None,
-                    'avatar': get_full_url(user.get('avatar')) if user and user.get('avatar') else None,
+                    'avatar': user.get('avatar') if user and user.get('avatar') else None,
                     'title': title,
                     'content': content,
                     'images': image_thumbnail_urls,  # 호환성을 위해 썸네일 URL 리스트
@@ -1520,11 +1500,9 @@ def set_route(app: Flask, model, device):
             like_doc = firebase_service.db.collection('posts').document(str(post_id)).collection('likes').document(username_for_like).get()
             is_liked = like_doc.exists
 
-            # 전체 좋아요 수 조회
-            likes = fb_doc.get_post_likes(str(post_id))
-
-            # 댓글 조회
-            comments = fb_doc.get_post_comments(str(post_id))
+            # 카운터 필드에서 직접 조회 (서브컬렉션 조회 제거)
+            likes_count = post.get('likes_count', 0)
+            comments_count = post.get('comments_count', 0)
 
             # 이미지 데이터 처리 (Firebase Storage 형식)
             images_data = post.get('images', [])
@@ -1534,14 +1512,14 @@ def set_route(app: Flask, model, device):
                 'post_id': post['id'],
                 'user_id': post.get('user_id'),
                 'username': user.get('username'),
-                'avatar': get_full_url(user.get('avatar')) if user.get('avatar') else None,
+                'avatar': user.get('avatar') if user.get('avatar') else None,
                 'title': post.get('title'),
                 'content': post.get('content'),
                 'images': images,
                 'created_at': post.get('created_at').isoformat() if post.get('created_at') else None,
                 'updated_at': post.get('updated_at').isoformat() if post.get('updated_at') else post.get('created_at').isoformat() if post.get('created_at') else None,
-                'likes_count': len(likes),
-                'comments_count': len(comments),
+                'likes_count': likes_count,
+                'comments_count': comments_count,
                 'is_liked': is_liked
             }
 
@@ -1722,7 +1700,7 @@ def set_route(app: Flask, model, device):
                         'comment_id': comment['id'],
                         'user_id': user_id_for_response,
                         'username': user.get('username'),
-                        'avatar': get_full_url(user.get('avatar')) if user.get('avatar') else None,
+                        'avatar': user.get('avatar') if user.get('avatar') else None,
                         'content': comment.get('content'),
                         'created_at': comment.get('created_at').isoformat() if comment.get('created_at') else None,
                     })
@@ -1753,11 +1731,20 @@ def set_route(app: Flask, model, device):
                                       'Bad Request',
                                       400)
 
-            # 댓글 데이터 준비 with user reference
+            # 댓글 데이터 준비 with user reference and embedded user info
             user_ref = firebase_service.db.document(f'users/{user_id}')
+
+            # 사용자 정보 조회하여 임베딩
+            user = firebase_service.get_document('users', user_id)
+            user_info = {
+                'user_id': user_id,
+                'username': user.get('username') if user else 'Unknown'
+            }
+
             comment_data = schemas.create_comment_schema(
                 user_ref=user_ref,
-                content=data['content']
+                content=data['content'],
+                user_info=user_info
             )
 
             # Firebase 댓글 서브컬렉션에 댓글 추가
@@ -1770,7 +1757,7 @@ def set_route(app: Flask, model, device):
                 'comment_id': comment_id,
                 'user_id': user_id,
                 'username': user.get('username') if user else None,
-                'avatar': get_full_url(user.get('avatar')) if user and user.get('avatar') else None,
+                'avatar': user.get('avatar') if user and user.get('avatar') else None,
                 'content': comment_data['content'],
                 'created_at': comment_data['created_at'].isoformat(),
             }
@@ -1796,8 +1783,8 @@ def set_route(app: Flask, model, device):
             # 각 게시물에 대해 좋아요 수 계산 및 정렬
             posts_with_likes = []
             for post in all_posts:
-                likes = fb_doc.get_post_likes(post['id'])
-                likes_count = len(likes)
+                # 카운터 필드에서 직접 조회 (서브컬렉션 조회 제거)
+                likes_count = post.get('likes_count', 0)
                 posts_with_likes.append({
                     'post': post,
                     'likes_count': likes_count
@@ -1815,15 +1802,23 @@ def set_route(app: Flask, model, device):
             result = []
             for item in top_posts:
                 post = item['post']
-                # 작성자 정보 조회 - user_ref 또는 user_id 호환 처리
-                if post.get('user_ref'):
-                    # 새로운 방식: user_ref 사용
-                    user_id_from_ref = post['user_ref'].id
-                    user = firebase_service.get_document('users', user_id_from_ref)
+                # 임베딩된 사용자 정보 활용 (중복 조회 제거)
+                if post.get('user_info'):
+                    # 새로운 방식: 임베딩된 user_info 사용
+                    embedded_user = post['user_info']
+                    user = {
+                        'username': embedded_user.get('username', 'Unknown'),
+                        'avatar': embedded_user.get('avatar')
+                    }
                 else:
-                    # 기존 방식: user_id 사용 (하위 호환성)
-                    user = firebase_service.get_document('users', post.get('user_id'))
-                comments = fb_doc.get_post_comments(post['id'])
+                    # 기존 방식: 사용자 조회 (하위 호환성)
+                    if post.get('user_ref'):
+                        user_id_from_ref = post['user_ref'].id
+                        user = firebase_service.get_document('users', user_id_from_ref)
+                    else:
+                        user = firebase_service.get_document('users', post.get('user_id'))
+                # 카운터 필드에서 직접 조회 (서브컬렉션 조회 제거)
+                comments_count = post.get('comments_count', 0)
 
                 # 이미지 데이터 처리 (Firebase Storage 형식)
                 images = post.get('images', [])
@@ -1838,7 +1833,7 @@ def set_route(app: Flask, model, device):
                     'images': image_urls,
                     'created_at': post.get('created_at').isoformat() if post.get('created_at') else None,
                     'likes_count': item['likes_count'],
-                    'comments_count': len(comments),
+                    'comments_count': comments_count,
                 }
                 result.append(post_data)
 

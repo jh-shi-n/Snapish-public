@@ -110,6 +110,7 @@ export default createStore({
     },
     setUser(state, user) {
       state.user = user;
+      localStorage.setItem('user', JSON.stringify(user));
     },
     setHotIssues(state, issues) {
       state.hotIssues = issues;

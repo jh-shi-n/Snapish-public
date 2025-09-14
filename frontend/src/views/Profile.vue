@@ -7,7 +7,7 @@
                 <div @click="triggerFileInput" class="flex flex-col items-center space-y-4 cursor-pointer">
                     <!-- 아바타 -->
                     <div class="w-32 h-32 rounded-full bg-gray-200 flex-shrink-0" :style="{
-                        backgroundImage: `url(${user.avatar ? `${baseUrl}${user.avatar}` : '/default-avatar.webp'})`,
+                        backgroundImage: `url(${getAvatarUrl(user.avatar)})`,
                         backgroundSize: 'cover',
                         backgroundPosition: 'center',
                     }"></div>
@@ -110,6 +110,17 @@ const avatarInput = ref(null);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 const user = computed(() => store.getters.user);
+
+// 아바타 URL 헬퍼 함수 (기존 방식과 새로운 방식 모두 지원)
+const getAvatarUrl = (avatar) => {
+    if (!avatar) return '/default-avatar.webp';
+    // 기존 방식 (문자열): "/uploads/avatars/filename.jpg"
+    if (typeof avatar === 'string') return `${baseUrl}${avatar}`;
+    // 새로운 방식 (객체): {origin: "...", thumb: "...", version: 1}
+    if (typeof avatar === 'object' && avatar.thumb) return avatar.thumb;
+    return '/default-avatar.webp';
+};
+
 const stats = computed(() => {
     const originalStats = store.getters.stats;
     return {

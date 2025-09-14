@@ -24,8 +24,26 @@ def create_user_schema(username: str, email: str) -> Dict[str, Any]:
     return {
         'username': username,
         'email': email,
-        'avatar': None,
+        'avatar': None,  # 초기 계정은 아바타 없음
         'created_at': datetime.now()
+    }
+
+def create_avatar_schema(origin_url: str, thumb_url: str, version: int) -> Dict[str, Any]:
+    """
+    아바타 데이터 스키마
+
+    Args:
+        origin_url: 원본 이미지 URL
+        thumb_url: 썸네일 이미지 URL
+        version: 버전 번호
+
+    Returns:
+        dict: 아바타 데이터 스키마
+    """
+    return {
+        'origin': origin_url,
+        'thumb': thumb_url,
+        'version': version
     }
 
 # =============================================================================
@@ -98,7 +116,7 @@ def create_manual_catch_schema(user_ref, photo_url: str, detections: list,
 # =============================================================================
 
 def create_post_schema(user_ref, title: str, content: str,
-                      images: Optional[list] = None) -> Dict[str, Any]:
+                      images: Optional[list] = None, user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     게시물 생성 데이터 스키마
 
@@ -107,6 +125,7 @@ def create_post_schema(user_ref, title: str, content: str,
         title: 게시물 제목
         content: 게시물 내용
         images: 이미지 리스트 [{thumb_url, origin_url}, ...]
+        user_info: 사용자 정보 임베딩 {username, user_id}
 
     Returns:
         dict: 게시물 데이터 스키마
@@ -116,21 +135,25 @@ def create_post_schema(user_ref, title: str, content: str,
         'title': title,
         'content': content,
         'images': images if images else [],
+        'user_info': user_info or {},  # 사용자 정보 임베딩
         'created_at': datetime.now(),
-        'updated_at': datetime.now()
+        'updated_at': datetime.now(),
+        'likes_count': 0,  # 좋아요 카운터 필드 추가
+        'comments_count': 0  # 댓글 카운터 필드 추가
     }
 
 # =============================================================================
 # Comments Subcollection Schemas
 # =============================================================================
 
-def create_comment_schema(user_ref, content: str) -> Dict[str, Any]:
+def create_comment_schema(user_ref, content: str, user_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     댓글 생성 데이터 스키마
 
     Args:
         user_ref: 사용자 참조
         content: 댓글 내용
+        user_info: 사용자 정보 임베딩 {username, user_id}
 
     Returns:
         dict: 댓글 데이터 스키마
@@ -138,6 +161,7 @@ def create_comment_schema(user_ref, content: str) -> Dict[str, Any]:
     return {
         'user_ref': user_ref,
         'content': content,
+        'user_info': user_info or {},  # 사용자 정보 임베딩
         'created_at': datetime.now()
     }
 
