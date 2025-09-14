@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from werkzeug.utils import secure_filename
 from PIL import Image
+import io
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask import Flask, request, jsonify, send_from_directory, current_app, make_response
 # from sqlalchemy import text, func  # Firebase로 대체됨
@@ -391,19 +392,28 @@ def set_route(app: Flask, model, device):
                 catch_id = request.args.get('catchId')
 
                 if not catch_id:
-                    # Save new catch
-                    filename = secure_filename(f"{uuid.uuid4().hex}.jpg")
-                    file_path = os.path.join(current_app.config["UPLOAD_FOLDER"], filename)
-                    img.save(file_path, format='JPEG')
+                    # Save new catch with Firebase Storage
+                    task_id = firebase_service.generate_task_id()
+
+                    # 이미지를 바이트로 변환
+                    img_io = io.BytesIO()
+                    img.save(img_io, format='JPEG')
+                    img_data = img_io.getvalue()
+
+                    # Firebase Storage에 원본/썸네일 업로드
+                    image_urls = firebase_service.upload_images_with_thumbnail(
+                        img_data, 'predicts', task_id, file.filename
+                    )
+
                     # Firebase에 Catch 데이터 저장
                     user_ref = firebase_service.db.document(f'users/{current_user["id"]}')
                     catch_data = {
                         'user_ref': user_ref,
                         'species_id': detected_species.get('species_id') if detected_species else None,
-                        'photo_url': filename,
+                        'images': image_urls,  # photo_url -> images 맵으로 변경
                         'detect_data': detections,
                         'catch_date': datetime.now(),
-                        'task_id': None,  # UUID 방식 구현 전까지 None
+                        'task_id': task_id,  # UUID로 생성
                         'fish_size_cm': None,
                         'weight_kg': None,
                         'length_cm': None,
@@ -416,24 +426,40 @@ def set_route(app: Flask, model, device):
                     response_data = {
                         'id': catch_doc_id,
                         'detections': detections,
-                        'imageUrl': filename,
+                        'imageUrl': image_urls['thumb_url'],  # 썸네일 URL 반환
+                        'images': image_urls,  # 원본/썸네일 모두 포함
                         'assistant_request_id': assistant_request_id
                     }
                     return success_response("요청이 성공적으로 처리되었습니다",
                                             response_data)
                     
                 else:
-                    # Update existing catch
+                    # Update existing catch with Firebase Storage
                     existing_catch = firebase_service.get_document('catches', catch_id)
                     user_ref = firebase_service.db.document(f'users/{current_user["id"]}')
                     if existing_catch and existing_catch.get('user_ref') == user_ref:
-                        filename = secure_filename(f"{uuid.uuid4().hex}.jpg")
-                        file_path = os.path.join(current_app.config["UPLOAD_FOLDER"], filename)
-                        img.save(file_path, format='JPEG')
+                        # 기존 task_id 사용 또는 새로 생성
+                        task_id = existing_catch.get('task_id') or firebase_service.generate_task_id()
+
+                        # 이미지를 바이트로 변환
+                        img_io = io.BytesIO()
+                        img.save(img_io, format='JPEG')
+                        img_data = img_io.getvalue()
+
+                        # Firebase Storage에 원본/썸네일 업로드
+                        image_urls = firebase_service.upload_images_with_thumbnail(
+                            img_data, 'predicts', task_id, file.filename
+                        )
+
+                        # 기존 이미지 삭제 (만약 있다면)
+                        if existing_catch.get('images'):
+                            # 기존 Storage 이미지 삭제는 선택사항 (비용 고려)
+                            pass
 
                         update_data = {
                             'detect_data': detections,
-                            'photo_url': filename,
+                            'images': image_urls,  # photo_url -> images 맵으로 변경
+                            'task_id': task_id,
                             'catch_date': datetime.now(),
                             'last_updated': datetime.now()
                         }
@@ -441,7 +467,8 @@ def set_route(app: Flask, model, device):
                         response_data = {
                             'id': catch_id,
                             'detections': detections,
-                            'imageUrl': filename
+                            'imageUrl': image_urls['thumb_url'],  # 썸네일 URL 반환
+                            'images': image_urls  # 원본/썸네일 모두 포함
                         }
                         return success_response("요청이 성공적으로 처리되었습니다",
                                                 response_data)
@@ -658,16 +685,32 @@ def set_route(app: Flask, model, device):
             # Firebase에서 사용자의 catches 조회 with user reference
             user_ref = firebase_service.db.document(f'users/{user_id}')
             catches = firebase_service.query_collection('catches', [('user_ref', '==', user_ref)])
-            catches_json = [{'id': catch['id'],
-                            'imageUrl': catch.get('photo_url'),
-                            'detections': catch.get('detect_data'),
-                            'catch_date': catch.get('catch_date').strftime('%Y-%m-%d') if catch.get('catch_date') else None,
-                            'weight_kg': float(catch['weight_kg']) if catch.get('weight_kg') else None,
-                            'length_cm': float(catch['length_cm']) if catch.get('length_cm') else None,
-                            'latitude': float(catch['latitude']) if catch.get('latitude') else None,
-                            'longitude': float(catch['longitude']) if catch.get('longitude') else None,
-                            'memo': catch.get('memo')
-                            } for catch in catches]
+            catches_json = []
+            for catch in catches:
+                # 이미지 URL 처리 (기존 데이터 호환성)
+                images = catch.get('images')
+                if images and isinstance(images, dict):
+                    # 새로운 형식: images 맵
+                    image_url = images.get('thumb_url')
+                    images_data = images
+                else:
+                    # 기존 형식: photo_url
+                    image_url = catch.get('photo_url')
+                    images_data = {'thumb_url': image_url, 'origin_url': image_url} if image_url else None
+
+                catch_data = {
+                    'id': catch['id'],
+                    'imageUrl': image_url,  # 썸네일 URL 우선
+                    'images': images_data,  # 원본/썸네일 모두 포함
+                    'detections': catch.get('detect_data'),
+                    'catch_date': catch.get('catch_date').strftime('%Y-%m-%d') if catch.get('catch_date') else None,
+                    'weight_kg': float(catch['weight_kg']) if catch.get('weight_kg') else None,
+                    'length_cm': float(catch['length_cm']) if catch.get('length_cm') else None,
+                    'latitude': float(catch['latitude']) if catch.get('latitude') else None,
+                    'longitude': float(catch['longitude']) if catch.get('longitude') else None,
+                    'memo': catch.get('memo')
+                }
+                catches_json.append(catch_data)
 
             # Fetch catch result that filtered by user_id
             return success_response("요청이 성공적으로 처리되었습니다.",
@@ -746,9 +789,28 @@ def set_route(app: Flask, model, device):
             # 업데이트된 데이터 가져오기
             updated_catch = firebase_service.get_document('catches', str(catch_id))
 
+            # Firebase Storage 이미지 URLs 처리 (하위 호환성 유지)
+            image_data = {}
+            if updated_catch.get('images'):
+                # 새로운 Firebase Storage 형식
+                image_data = {
+                    'imageUrl': updated_catch.get('images', {}).get('thumb_url'),  # 하위 호환성
+                    'images': updated_catch.get('images')
+                }
+            elif updated_catch.get('photo_url'):
+                # 기존 로컬 스토리지 형식
+                image_data = {
+                    'imageUrl': updated_catch.get('photo_url'),
+                    'images': None
+                }
+            else:
+                image_data = {
+                    'imageUrl': None,
+                    'images': None
+                }
+
             update_catch_info = {
                                 'id': catch_id,
-                                'imageUrl': updated_catch.get('photo_url'),
                                 'detections': updated_catch.get('detect_data'),
                                 'catch_date': updated_catch.get('catch_date').strftime('%Y-%m-%d') if updated_catch.get('catch_date') else None,
                                 'weight_kg': float(updated_catch['weight_kg']) if updated_catch.get('weight_kg') else None,
@@ -756,6 +818,7 @@ def set_route(app: Flask, model, device):
                                 'latitude': float(updated_catch['latitude']) if updated_catch.get('latitude') else None,
                                 'longitude': float(updated_catch['longitude']) if updated_catch.get('longitude') else None,
                                 'memo': updated_catch.get('memo'),
+                                **image_data
                             }
             return success_response("요청이 성공적으로 처리되었습니다.",
                                     update_catch_info)
@@ -810,8 +873,23 @@ def set_route(app: Flask, model, device):
                                   "Bad Request : imageURL is required",
                                   400)
         try:
-            # Firebase에서 imageUrl로 잡은 물고기 조회
-            catches = firebase_service.query_collection('catches', [('photo_url', '==', imageUrl)])
+            # Firebase에서 imageUrl로 잡은 물고기 조회 (새로운 Firebase Storage 형식 대응)
+            catches = []
+
+            # 먼저 새로운 형식으로 검색 (images.thumb_url 또는 images.origin_url)
+            all_catches = firebase_service.query_collection('catches')
+            for catch in all_catches:
+                images = catch.get('images')
+                if images and isinstance(images, dict):
+                    # 새로운 형식: images 맵
+                    if (images.get('thumb_url') == imageUrl or
+                        images.get('origin_url') == imageUrl):
+                        catches.append(catch)
+                        break
+                elif catch.get('photo_url') == imageUrl:
+                    # 기존 형식: photo_url (하위 호환성)
+                    catches.append(catch)
+                    break
 
             if not catches:
                 return error_response("잘못된 요청입니다.",
@@ -819,9 +897,20 @@ def set_route(app: Flask, model, device):
                                       404)
 
             catch = catches[0]
+
+            # 응답 데이터 구성 (기존 호환성 유지)
+            images = catch.get('images')
+            if images and isinstance(images, dict):
+                # 새로운 형식: 썸네일 URL 우선 반환
+                image_url = images.get('thumb_url') or images.get('origin_url')
+            else:
+                # 기존 형식
+                image_url = catch.get('photo_url')
+
             catch_result = {
                 'detections': catch.get('detect_data'),
-                'imageUrl': catch.get('photo_url')
+                'imageUrl': image_url,
+                'images': images if isinstance(images, dict) else None
             }
             return success_response("요청이 성공적으로 처리되었습니다.",
                                     catch_result)
@@ -1296,6 +1385,17 @@ def set_route(app: Flask, model, device):
                 # 댓글 조회
                 comments = firebase_service.query_subcollection('posts', post['id'], 'comments')
 
+                # 이미지 데이터 처리 (기존 데이터 호환성)
+                images = post.get('images', [])
+                if images and isinstance(images[0], dict) and 'thumb_url' in images[0]:
+                    # 새로운 형식: images 리스트에 {thumb_url, origin_url} 맵들
+                    image_urls = [img.get('thumb_url') for img in images if img.get('thumb_url')]
+                    images_data = images
+                else:
+                    # 기존 형식: URL 문자열 리스트
+                    image_urls = [get_full_url(image) for image in images]
+                    images_data = [{'thumb_url': get_full_url(img), 'origin_url': get_full_url(img)} for img in images]
+
                 post_data = {
                     'post_id': post['id'],
                     'user_id': post.get('user_id'),
@@ -1303,7 +1403,8 @@ def set_route(app: Flask, model, device):
                     'avatar': get_full_url(user.get('avatar')) if user and user.get('avatar') else None,
                     'title': post.get('title'),
                     'content': post.get('content'),
-                    'images': [get_full_url(image) for image in (post.get('images') or [])],
+                    'images': image_urls,  # 썸네일 URL 리스트 (호환성)
+                    'images_data': images_data,  # 전체 이미지 데이터
                     'created_at': post.get('created_at').isoformat() if post.get('created_at') else None,
                     'likes_count': len(likes),
                     'comments_count': len(comments),
@@ -1342,15 +1443,23 @@ def set_route(app: Flask, model, device):
                                       "Bad Request",
                                       400)
 
-            # Handle image uploads
+            # Handle image uploads with Firebase Storage
             uploaded_images = []
             for image in images:
                 if image and allowed_file(image.filename):
                     try:
-                        filename = secure_filename(f"{uuid.uuid4()}_{image.filename}")
-                        image_path = os.path.join(current_app.config["UPLOAD_FOLDER"], filename)
-                        image.save(image_path)
-                        uploaded_images.append(f'/uploads/{filename}')
+                        # 각 이미지별로 고유한 task_id 생성
+                        task_id = firebase_service.generate_task_id()
+
+                        # 이미지를 바이트로 변환
+                        image_data = image.read()
+
+                        # Firebase Storage에 원본/썸네일 업로드
+                        image_urls = firebase_service.upload_images_with_thumbnail(
+                            image_data, 'posts', task_id, image.filename
+                        )
+
+                        uploaded_images.append(image_urls)
                     except Exception as e:
                         logging.error(f"Error saving image {image.filename}: {str(e)}")
                         continue
@@ -1361,7 +1470,7 @@ def set_route(app: Flask, model, device):
                 'user_ref': user_ref,
                 'title': title,
                 'content': content,
-                'images': uploaded_images,
+                'images': uploaded_images,  # 이제 각 이미지는 {thumb_url, origin_url} 맵
                 'created_at': datetime.now(),
                 'updated_at': datetime.now()
             }
@@ -1372,6 +1481,9 @@ def set_route(app: Flask, model, device):
             # 작성자 정보 조회
             user = firebase_service.get_document('users', user_id)
 
+            # 이미지 썸네일 URL 리스트 생성 (호환성을 위해)
+            image_thumbnail_urls = [img.get('thumb_url') for img in uploaded_images if img.get('thumb_url')]
+
             response_data = {
                 'message': '게시물이 성공적으로 작성되었습니다.',
                 'post': {
@@ -1381,7 +1493,8 @@ def set_route(app: Flask, model, device):
                     'avatar': get_full_url(user.get('avatar')) if user and user.get('avatar') else None,
                     'title': title,
                     'content': content,
-                    'images': [get_full_url(url) for url in uploaded_images],
+                    'images': image_thumbnail_urls,  # 호환성을 위해 썸네일 URL 리스트
+                    'images_data': uploaded_images,  # 전체 이미지 데이터 (thumb_url, origin_url)
                     'created_at': post_data['created_at'].isoformat(),
                     'updated_at': post_data['updated_at'].isoformat(),
                     'likes_count': 0,

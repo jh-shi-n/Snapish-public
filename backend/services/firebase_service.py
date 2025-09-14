@@ -4,11 +4,14 @@ Firebase Firestore Service Layer for Snapish Application
 """
 
 import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import credentials, firestore, storage
 from datetime import datetime
 from typing import Dict, List, Any, Optional
 import os
 from decimal import Decimal
+from PIL import Image
+import uuid
+import io
 
 class FirebaseService:
     """Firebase Firestore 기본 CRUD 연산을 제공하는 서비스 클래스"""
@@ -27,6 +30,13 @@ class FirebaseService:
             firebase_admin.initialize_app(cred)
 
         self.db = firestore.client(database_id=database_id)
+
+        # Firebase Storage bucket 초기화
+        bucket_url = os.getenv('FIREBASE_BUCKET_URL')
+        if bucket_url:
+            self.bucket = storage.bucket(bucket_url.replace('gs://', ''))
+        else:
+            raise ValueError("FIREBASE_BUCKET_URL 환경변수가 설정되지 않았습니다.")
 
     def _convert_datetime_to_timestamp(self, dt: datetime) -> Optional[datetime]:
         """datetime 객체를 Firebase timestamp로 변환"""
@@ -247,6 +257,132 @@ class FirebaseService:
         """
         try:
             self.db.collection(parent_collection).document(parent_doc_id).collection(subcollection).document(doc_id).delete()
+            return True
+        except Exception:
+            return False
+
+    # Firebase Storage 관련 메서드들
+    def generate_task_id(self) -> str:
+        """고유한 task_id 생성"""
+        return str(uuid.uuid4())
+
+    def create_thumbnail_and_original(self, image_data: bytes, max_thumb_size: int = 300) -> tuple:
+        """
+        원본 이미지와 썸네일 생성
+
+        Args:
+            image_data: 이미지 바이트 데이터
+            max_thumb_size: 썸네일 최대 크기
+
+        Returns:
+            tuple: (original_data, thumbnail_data)
+        """
+        # 원본 이미지
+        original = Image.open(io.BytesIO(image_data)).convert('RGB')
+
+        # 원본 이미지를 바이트로 변환
+        original_io = io.BytesIO()
+        original.save(original_io, format='JPEG', quality=95)
+        original_data = original_io.getvalue()
+
+        # 썸네일 생성 (비율 유지하며 최대 크기 제한)
+        thumbnail = original.copy()
+        thumbnail.thumbnail((max_thumb_size, max_thumb_size), Image.Resampling.LANCZOS)
+
+        # 썸네일을 바이트로 변환
+        thumb_io = io.BytesIO()
+        thumbnail.save(thumb_io, format='JPEG', quality=85)
+        thumb_data = thumb_io.getvalue()
+
+        return original_data, thumb_data
+
+    def create_storage_paths(self, category: str, task_id: str, original_filename: str) -> tuple:
+        """
+        Storage 경로 생성
+
+        Args:
+            category: 'predicts' or 'posts'
+            task_id: 고유 태스크 ID
+            original_filename: 원본 파일명
+
+        Returns:
+            tuple: (origin_path, thumb_path)
+        """
+        file_ext = os.path.splitext(original_filename)[1] if original_filename else '.jpg'
+        base_name = str(uuid.uuid4())
+
+        origin_path = f"images/{category}/{task_id}/origin_{base_name}{file_ext}"
+        thumb_path = f"images/{category}/{task_id}/thumb_{base_name}.jpg"
+
+        return origin_path, thumb_path
+
+    def upload_image_to_storage(self, image_data: bytes, storage_path: str, content_type: str = 'image/jpeg') -> str:
+        """
+        Firebase Storage에 이미지 업로드
+
+        Args:
+            image_data: 이미지 바이트 데이터
+            storage_path: Storage 내 경로
+            content_type: 콘텐츠 타입
+
+        Returns:
+            public URL
+        """
+        blob = self.bucket.blob(storage_path)
+        blob.upload_from_string(image_data, content_type=content_type)
+        blob.make_public()
+        return blob.public_url
+
+    def upload_images_with_thumbnail(self, image_data: bytes, category: str, task_id: str, original_filename: str) -> Dict[str, str]:
+        """
+        원본 이미지와 썸네일을 Storage에 업로드
+
+        Args:
+            image_data: 이미지 바이트 데이터
+            category: 'predicts' or 'posts'
+            task_id: 고유 태스크 ID
+            original_filename: 원본 파일명
+
+        Returns:
+            dict: {'thumb_url': str, 'origin_url': str}
+        """
+        # 원본 및 썸네일 생성
+        original_data, thumbnail_data = self.create_thumbnail_and_original(image_data)
+
+        # Storage 경로 생성
+        origin_path, thumb_path = self.create_storage_paths(category, task_id, original_filename)
+
+        # 원본 파일 확장자에 따른 content-type 설정
+        file_ext = os.path.splitext(original_filename)[1].lower() if original_filename else '.jpg'
+        if file_ext in ['.png']:
+            origin_content_type = 'image/png'
+        elif file_ext in ['.webp']:
+            origin_content_type = 'image/webp'
+        else:
+            origin_content_type = 'image/jpeg'
+
+        # Storage에 업로드
+        origin_url = self.upload_image_to_storage(original_data, origin_path, origin_content_type)
+        thumb_url = self.upload_image_to_storage(thumbnail_data, thumb_path, 'image/jpeg')
+
+        return {
+            'thumb_url': thumb_url,
+            'origin_url': origin_url
+        }
+
+    def delete_image_from_storage(self, storage_path: str) -> bool:
+        """
+        Storage에서 이미지 삭제
+
+        Args:
+            storage_path: Storage 내 경로
+
+        Returns:
+            성공 여부
+        """
+        try:
+            blob = self.bucket.blob(storage_path)
+            blob.delete()
             return True
         except Exception:
             return False
