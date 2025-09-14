@@ -3,6 +3,7 @@ from routes.route import set_route
 from config import BaseConfig
 from flask import Flask
 from flask_cors import CORS
+from utils.memory_cache import initialize_memory_cache
 import os
 
 # Initialize variables
@@ -10,6 +11,9 @@ BASE_URL = os.getenv('BASE_URL')
 AI_MODEL_URL = os.getenv('AI_MODEL_URL')
 
 model, device = get_model(AI_MODEL_URL)
+
+# 앱 실행 전 메모리 캐시 초기화
+initialize_memory_cache()
 
 def create_app():
     app = Flask(__name__)

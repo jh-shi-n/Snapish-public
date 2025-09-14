@@ -25,6 +25,7 @@ from utils import convert_list_to_string, format_firebase_date
 from services.firebase_service import get_firebase_service
 from services import firebase_document as fb_doc
 from services import firebase_schemas as schemas
+from utils.memory_cache import get_fish_species_data, get_tidal_observations_data, get_fishing_places_data
 
 def set_route(app: Flask, model, device):
     # Firebase 서비스 초기화
@@ -226,9 +227,10 @@ def set_route(app: Flask, model, device):
                     if float(conf) > current_app.config["CONF_SCORE"]:
                         # AI 모델의 class index를 species_id로 사용 (0=감성돼, 1=대구, ...)
                         model_class_id = int(cls)
-                        # Firebase에서 FishSpecies 조회
+                        # 메모리에서 FishSpecies 조회 (Firebase 대신)
                         try:
-                            fish_species = fb_doc.get_fish_species_by_id(model_class_id)
+                            fish_species_data = get_fish_species_data()
+                            fish_species = fish_species_data.get(model_class_id) if fish_species_data else None
                             if fish_species:
                                 detected_species = fish_species
                                 fish_name = fish_species['name']
@@ -882,38 +884,47 @@ def set_route(app: Flask, model, device):
     @app.route('/api/spots', methods=['GET'])
     def fishing_spot_all():
         try:
-            # Firebase에서 fishing_places/place_1, place_11, place_111... 문서들 조회
-            fishing_place_docs = firebase_service.query_collection('fishing_places')
-
+            # 메모리에서 낚시터 데이터 조회 (Firebase 대신)
             locations = []
-            for doc in fishing_place_docs:
-                # place_숫자 패턴의 문서 ID가 있는 경우만 처리
-                doc_id = doc['id']
-                if doc_id.startswith('place_') and doc_id[6:].isdigit():
-                    # place_1 -> 1, place_11 -> 11, place_111 -> 111 추출
-                    numeric_id = int(doc_id[6:])  # 'place_' 제거 후 숫자만
 
-                    # Firebase GeoPoint 처리
-                    location = doc.get('location')
-                    if location and hasattr(location, 'latitude') and hasattr(location, 'longitude'):
-                        # GeoPoint 객체인 경우
-                        latitude = location.latitude
-                        longitude = location.longitude
-                    else:
-                        # 일반 객체인 경우 폴백
-                        latitude = doc.get('latitude')
-                        longitude = doc.get('longitude')
-
+            fishing_places_data = get_fishing_places_data()
+            if fishing_places_data:
+                for fishing_place_id, place in fishing_places_data.items():
                     location_data = {
-                        'fishing_place_id': numeric_id,  # 숫자 ID 반환
-                        'name': doc.get('name'),
-                        'type': doc.get('type'),
-                        'latitude': latitude,
-                        'longitude': longitude,
-                        'address_road': " ".join(doc.get('address', {}).get('road', '').split()[:3]) if doc.get('address') else '',
-                        'address_land': " ".join(doc.get('address', {}).get('land', '').split()[:3]) if doc.get('address') else '',
+                        'fishing_place_id': fishing_place_id,
+                        'name': place.get('name'),
+                        'type': place.get('type'),
+                        'latitude': place.get('latitude'),
+                        'longitude': place.get('longitude'),
+                        'address_road': " ".join(place.get('address_road', '').split()[:3]) if place.get('address_road') else '',
+                        'address_land': " ".join(place.get('address_land', '').split()[:3]) if place.get('address_land') else '',
                     }
                     locations.append(location_data)
+            else:
+                # 메모리 데이터가 없는 경우 Firebase 폴백
+                fishing_place_docs = firebase_service.query_collection('fishing_places')
+                for doc in fishing_place_docs:
+                    doc_id = doc['id']
+                    if doc_id.startswith('place_') and doc_id[6:].isdigit():
+                        numeric_id = int(doc_id[6:])
+                        location = doc.get('location')
+                        if location and hasattr(location, 'latitude') and hasattr(location, 'longitude'):
+                            latitude = location.latitude
+                            longitude = location.longitude
+                        else:
+                            latitude = doc.get('latitude')
+                            longitude = doc.get('longitude')
+
+                        location_data = {
+                            'fishing_place_id': numeric_id,
+                            'name': doc.get('name'),
+                            'type': doc.get('type'),
+                            'latitude': latitude,
+                            'longitude': longitude,
+                            'address_road': " ".join(doc.get('address', {}).get('road', '').split()[:3]) if doc.get('address') else '',
+                            'address_land': " ".join(doc.get('address', {}).get('land', '').split()[:3]) if doc.get('address') else '',
+                        }
+                        locations.append(location_data)
 
             locations = sorted(locations, key=custom_sort_key)
 
@@ -934,25 +945,32 @@ def set_route(app: Flask, model, device):
                                       'Bad Request',
                                       400)
 
-            # 방법 1: place_ID 문서로 직접 조회 시도
-            spot = firebase_service.get_document('fishing_places', f'place_{spot_id}')
-
-            # 방법 2: 찾지 못하면 fishing_place_id 필드로 조회
-            if not spot:
-                fishing_spots = firebase_service.query_collection('fishing_places', [('fishing_place_id', '==', spot_id)])
-                spot = fishing_spots[0] if fishing_spots else None
+            # 메모리에서 낚시터 데이터 조회 (Firebase 대신)
+            spot = None
+            fishing_places_data = get_fishing_places_data()
+            if fishing_places_data:
+                spot = fishing_places_data.get(spot_id)
+            else:
+                # 메모리 데이터가 없는 경우 Firebase 폴백
+                spot = firebase_service.get_document('fishing_places', f'place_{spot_id}')
+                if not spot:
+                    fishing_spots = firebase_service.query_collection('fishing_places', [('fishing_place_id', '==', spot_id)])
+                    spot = fishing_spots[0] if fishing_spots else None
 
             if spot:
-                # Firebase GeoPoint 처리
-                location_obj = spot.get('location')
-                if location_obj and hasattr(location_obj, 'latitude') and hasattr(location_obj, 'longitude'):
-                    # GeoPoint 객체인 경우
-                    latitude = location_obj.latitude
-                    longitude = location_obj.longitude
-                else:
-                    # 일반 객체인 경우 폴백
+                # 메모리 데이터인 경우 이미 latitude, longitude가 직접 있음
+                if fishing_places_data:
                     latitude = spot.get('latitude')
                     longitude = spot.get('longitude')
+                else:
+                    # Firebase GeoPoint 처리 (폴백 경우)
+                    location_obj = spot.get('location')
+                    if location_obj and hasattr(location_obj, 'latitude') and hasattr(location_obj, 'longitude'):
+                        latitude = location_obj.latitude
+                        longitude = location_obj.longitude
+                    else:
+                        latitude = spot.get('latitude')
+                        longitude = spot.get('longitude')
 
                 location = {
                     'fishing_place_id': spot.get('fishing_place_id'),
@@ -1058,10 +1076,15 @@ def set_route(app: Flask, model, device):
         lat = float(lat)
         lon = float(lon)
 
-        ## Firebase에서 모든 관측소 가져온 후 Python에서 필터링 및 거리 계산 (1)
+        ## 메모리에서 모든 관측소 가져온 후 Python에서 필터링 및 거리 계산 (1)
         try:
-            # Firebase에서 모든 tidal_observations 가져오기
-            all_observations = firebase_service.query_collection('tidal_observations')
+            # 메모리에서 모든 tidal_observations 가져오기 (Firebase 대신)
+            tidal_observations_data = get_tidal_observations_data()
+            if tidal_observations_data:
+                all_observations = tidal_observations_data
+            else:
+                # 메모리 데이터가 없는 경우 Firebase 폴백
+                all_observations = firebase_service.query_collection('tidal_observations')
 
             # 조건 1: 조위, 수온, 기온, 기압을 모두 관측하는 관측소 필터링
             filtered_obsrecent = []
@@ -1070,16 +1093,19 @@ def set_route(app: Flask, model, device):
                 if ('조위' in obs_object and '수온' in obs_object and
                     '기온' in obs_object and '기압' in obs_object):
 
-                    # Firebase GeoPoint 처리
-                    location_obj = obs.get('location')
-                    if location_obj and hasattr(location_obj, 'latitude') and hasattr(location_obj, 'longitude'):
-                        # GeoPoint 객체인 경우
-                        obs_lat = location_obj.latitude
-                        obs_lon = location_obj.longitude
-                    else:
-                        # 폴백: 기존 방식
+                    # 메모리 데이터인 경우 obs_lat, obs_lon 직접 사용
+                    if tidal_observations_data:
                         obs_lat = obs.get('obs_lat')
                         obs_lon = obs.get('obs_lon')
+                    else:
+                        # Firebase GeoPoint 처리 (폴백 경우)
+                        location_obj = obs.get('location')
+                        if location_obj and hasattr(location_obj, 'latitude') and hasattr(location_obj, 'longitude'):
+                            obs_lat = location_obj.latitude
+                            obs_lon = location_obj.longitude
+                        else:
+                            obs_lat = obs.get('obs_lat')
+                            obs_lon = obs.get('obs_lon')
 
                     # 위도/경도가 유효한 경우만 처리
                     if obs_lat is not None and obs_lon is not None:
