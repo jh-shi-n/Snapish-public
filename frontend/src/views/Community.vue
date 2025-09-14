@@ -453,8 +453,8 @@ export default {
 
     const formatDate = (dateString) => {
       const date = new Date(dateString);
-      date.setHours(date.getHours() + 9); // Manually add 9 hours
       const options = {
+        timeZone: 'Asia/Seoul',
         year: 'numeric',
         month: 'long',
         day: 'numeric',

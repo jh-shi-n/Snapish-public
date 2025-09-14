@@ -91,7 +91,7 @@
                     </div>
                     <span class="flex items-center">
                       <ClockIcon class="w-4 h-4 text-gray-400 mr-1" />
-                      <span>{{ new Date(issue.created_at).toLocaleDateString() }}</span>
+                      <span>{{ formatToKST(issue.created_at) }}</span>
                     </span>
                   </div>
                 </div>
@@ -131,14 +131,18 @@ import {
   MessageCircle,
   FishIcon,
 } from 'lucide-vue-next'
-import { onMounted, computed, ref, watch, onUnmounted } from "vue";
+import { onMounted, computed, ref, onUnmounted } from "vue";
 import { useStore } from "vuex";
 import { ensureTokenValidity } from '../services/tokenValid.js';
 import MulddaeWidget from '../components/MulddaeWidget.vue';
-import axios from 'axios';
+import axios from '@/axios.js';
+import { formatToKST } from '@/utils/dateUtils.js';
 
 
 const store = useStore();
+
+// 중복 경고 방지용 Set
+const warnedUrls = new Set();
 
 const loading = ref(true);
 const isLoadingCatches = ref(false);
@@ -159,9 +163,11 @@ onMounted(async () => {
       await store.dispatch("fetchPublicData");
     }
 
-    if (isAuthenticated.value && catches.value.length > 0) {
-      updateDisplayedCatches();
-      startAutoSlide();
+    if (isAuthenticated.value) {
+      await fetchRecentCatches();
+      if (displayedCatches.value.length > 0) {
+        startAutoSlide();
+      }
     }
 
     const response = await axios.get("/api/posts/top");
@@ -177,7 +183,6 @@ onUnmounted(() => {
   stopAutoSlide();
 });
 
-const catches = computed(() => store.getters.catches);
 const isImagePopupVisible = ref(false);
 const popupImageUrl = ref('');
 const displayedCatches = ref([]);
@@ -190,8 +195,11 @@ function getThumbnailUrlSync(catchItem) {
     if (thumbUrl.startsWith('https://storage.googleapis.com/')) {
       return thumbUrl;
     } else {
-      // 잘못된 형식의 URL (파일명만 있는 경우 등)은 스킵
-      console.warn('Invalid Firebase Storage URL format, using placeholder:', thumbUrl);
+      // 중복 경고 방지 - 같은 URL은 한 번만 경고
+      if (!warnedUrls.has(thumbUrl)) {
+        console.warn('Invalid Firebase Storage URL format, using placeholder:', thumbUrl);
+        warnedUrls.add(thumbUrl);
+      }
       return DEFAULT_IMAGE;
     }
   }
@@ -232,15 +240,24 @@ function openImagePopup(catchItem) {
   }
 }
 
-function updateDisplayedCatches() {
-  displayedCatches.value = catches.value.slice().reverse();
+async function fetchRecentCatches() {
+  if (!isAuthenticated.value) {
+    displayedCatches.value = [];
+    return;
+  }
+
+  try {
+    isLoadingCatches.value = true;
+    const response = await axios.get('/api/catches/recent');
+    displayedCatches.value = response.data.data || [];
+  } catch (error) {
+    console.error('Error fetching recent catches:', error);
+    displayedCatches.value = [];
+  } finally {
+    isLoadingCatches.value = false;
+  }
 }
 
-watch(() => catches.value, () => {
-  if (catches.value.length > 0) {
-    updateDisplayedCatches();
-  }
-}, { immediate: true });
 
 const autoSlideInterval = ref(null);
 const scrollContainer = ref(null);
