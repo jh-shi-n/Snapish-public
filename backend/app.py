@@ -22,7 +22,7 @@ def create_app():
     
     # CORS (Cross-origin resource sharing) 설정
     CORS(app, resources={r"/*": {
-        "origins": [f'{BaseConfig.BASE_URL}:5000', f'{BaseConfig.BASE_URL}:8080'],
+        "origins": [f'{BaseConfig.BASE_URL}:5000', f'{BaseConfig.BASE_URL}:8080', 'https://snapish-git-release-v2-firebase-jh-shi-ns-projects.vercel.app' , 'https://snapish.vercel.app' ],
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         "allow_headers": ["Content-Type", "Authorization"]
     }}, supports_credentials=True)
