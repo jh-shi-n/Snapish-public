@@ -1,8 +1,11 @@
 # Resource files
-backend/app/data/*
+**/backend/data
 **/.env
+**/.env.production
+**/.env.deployment
 **/node_modules/*
 **/package-lock.json
+**/snapish-firebase-key.json
 
 # Cache Files
 __pycache__/*
@@ -11,3 +14,6 @@ __pycache__/*
 .DS_Store
 **/.DS_Store
 **/uploads
+
+# Backup files
+**/*.*.Backup

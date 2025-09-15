@@ -11,7 +11,10 @@ export default createStore({
     currentlocation: null,
     loading: false,
     error: null,
-    mulddae: JSON.parse(localStorage.getItem('mulddae')) || null, // 물때 정보 추가
+    mulddae: (() => {
+      const stored = localStorage.getItem('mulddae');
+      return stored && stored !== 'null' ? JSON.parse(stored) : null;
+    })(), // 물때 정보 추가
     mulddaeDate: null,
     isFetching: false,
 
@@ -39,11 +42,20 @@ export default createStore({
         return false;
       }
     })(),
-    user: JSON.parse(localStorage.getItem("user")) || { avatar: null },
+    user: (() => {
+      const stored = localStorage.getItem('user');
+      return stored && stored !== 'null' ? JSON.parse(stored) : { avatar: null };
+    })(),
     token: localStorage.getItem("token") || null,
 
-    catches: JSON.parse(localStorage.getItem('catches')) || [], // Add catches state
-    hotIssues: JSON.parse(localStorage.getItem('hotIssues')) || [],
+    catches: (() => {
+      const stored = localStorage.getItem('catches');
+      return stored && stored !== 'null' ? JSON.parse(stored) : [];
+    })(), // Add catches state
+    hotIssues: (() => {
+      const stored = localStorage.getItem('hotIssues');
+      return stored && stored !== 'null' ? JSON.parse(stored) : [];
+    })(),
 
     consent: {
       hasConsent: false,
@@ -110,6 +122,7 @@ export default createStore({
     },
     setUser(state, user) {
       state.user = user;
+      localStorage.setItem('user', JSON.stringify(user));
     },
     setHotIssues(state, issues) {
       state.hotIssues = issues;
@@ -208,6 +221,33 @@ export default createStore({
       }
     },
     // Authentication actions
+    // Firebase Auth 로그인 후 ID Token을 설정하는 action
+    async setAuth({ commit }, { user, idToken }) {
+      try {
+        // ID Token과 사용자 정보 저장
+        localStorage.setItem("token", idToken);
+
+        // Firebase 사용자 정보 저장
+        const userData = {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName
+        };
+
+        localStorage.setItem("firebaseUser", JSON.stringify(userData));
+
+        commit("setAuth", {
+          isAuthenticated: true,
+          user: userData,
+          token: idToken,
+        });
+      } catch (error) {
+        console.error("Set auth error:", error);
+        throw error;
+      }
+    },
+
+    // 기존 로그인 action (호환성 유지)
     async login({ commit }, { username, password }) {
       try {
         const response = await axios.post("/api/login", { username, password });
@@ -377,8 +417,11 @@ export default createStore({
     },
     async fetchServices({ commit }) {
       try {
+        console.log('Fetching services from /api/services...');
         const response = await axios.get('/api/services');
+        console.log('Services response:', response.data);
         commit('SET_SERVICES', response.data.data);
+        console.log('Services committed to store successfully');
       } catch (error) {
         console.error('Error fetching services:', error);
         // 기본 서비스 목록 사용

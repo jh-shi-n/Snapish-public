@@ -24,59 +24,24 @@ class User(Base):
     email = Column(String(100), unique=True)
     full_name = Column(String(100))
     age = Column(Integer)
-    preferred_font_size = Column(Enum('small', 'medium', 'large'), default='medium')
     avatar = Column(String(255), nullable=True)  # New field for avatar
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    sessions = relationship('UserSession', back_populates='user', cascade='all, delete')
-    locations = relationship('Location', back_populates='user', cascade='all, delete')
     catches = relationship('Catch', back_populates='user', cascade='all, delete')
-    rankings = relationship('Ranking', back_populates='user', cascade='all, delete')
     ai_consent = relationship('AIConsent', back_populates='user', uselist=False, cascade='all, delete')
     fish_diaries = relationship('FishDiary', back_populates='user', cascade='all, delete')
     posts = relationship('CommunicationBoard', back_populates='user', cascade='all, delete')
-    tournament_participants = relationship('TournamentParticipant', back_populates='user', cascade='all, delete')
 
-
-class UserSession(Base):
-    __tablename__ = 'UserSessions'
-
-    session_id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
-    session_token = Column(String(255), nullable=False, unique=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    expires_at = Column(DateTime, nullable=False)
-
-    user = relationship('User', back_populates='sessions')
-
-
-class Location(Base):
-    __tablename__ = 'Locations'
-
-    location_id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
-    latitude = Column(DECIMAL(10, 8))
-    longitude = Column(DECIMAL(11, 8))
-    address = Column(String(255))
-    manual_entry = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    user = relationship('User', back_populates='locations')
-    weather_data = relationship('WeatherData', back_populates='location', cascade='all, delete')
-    catches = relationship('Catch', back_populates='location', cascade='all, delete')
 
 
 class FishSpecies(Base):
     __tablename__ = 'FishSpecies'
 
-    species_id = Column(Integer, primary_key=True, autoincrement=True)
+    species_id = Column(Integer, primary_key=True, autoincrement=False)
     name = Column(String(100), nullable=False)
-    type = Column(Enum('freshwater', 'saltwater'), nullable=False)
     is_prohibited = Column(Boolean, default=False)
     prohibited_season_start = Column(DateTime)
     prohibited_season_end = Column(DateTime)
-    seasonal_info = Column(String(255))
-    bait_recommendation = Column(String(255))
 
     catches = relationship('Catch', back_populates='species')
 
@@ -86,9 +51,8 @@ class Catch(Base):
 
     catch_id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
-    location_id = Column(Integer, ForeignKey('Locations.location_id', ondelete='CASCADE'))
     species_id = Column(Integer, ForeignKey('FishSpecies.species_id', ondelete='SET NULL'))
-    task_id = Column(String(255), nullable=False)  # AI 처리 작업 ID
+    task_id = Column(String(255), nullable=True)  # URL용 고유 식별자 (UUID, 추후 구현)
     catch_date = Column(DateTime, default=datetime.utcnow)
     fish_size_cm = Column(DECIMAL(5, 2))
     photo_url = Column(String(255))
@@ -100,9 +64,7 @@ class Catch(Base):
     memo = Column(Text, nullable=True)  # 메모
 
     user = relationship('User', back_populates='catches')
-    location = relationship('Location', back_populates='catches')  # Existing line
     species = relationship('FishSpecies', back_populates='catches')  # Existing line
-    tournament_participants = relationship('TournamentParticipant', back_populates='catch')  # Add this line
     last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
@@ -188,54 +150,6 @@ class PostRetweet(Base):
     user = relationship('User')
 
 
-class WeatherData(Base):
-    __tablename__ = 'WeatherData'
-
-    weather_id = Column(Integer, primary_key=True, autoincrement=True)
-    location_id = Column(Integer, ForeignKey('Locations.location_id', ondelete='CASCADE'))
-    date = Column(DateTime, default=datetime.utcnow)
-    weather_info = Column(JSON)
-    tide_data = Column(JSON)
-
-    location = relationship('Location', back_populates='weather_data')
-
-
-class Tournament(Base):
-    __tablename__ = 'Tournaments'
-
-    tournament_id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(100), nullable=False)
-    start_date = Column(DateTime, nullable=False)
-    end_date = Column(DateTime, nullable=False)
-    description = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    participants = relationship('TournamentParticipant', back_populates='tournament', cascade='all, delete')
-
-
-class TournamentParticipant(Base):
-    __tablename__ = 'TournamentParticipants'
-
-    participant_id = Column(Integer, primary_key=True, autoincrement=True)
-    tournament_id = Column(Integer, ForeignKey('Tournaments.tournament_id', ondelete='CASCADE'))
-    user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
-    catch_id = Column(Integer, ForeignKey('Catches.catch_id', ondelete='SET NULL'))
-    score = Column(Integer)
-
-    tournament = relationship('Tournament', back_populates='participants')
-    user = relationship('User', back_populates='tournament_participants')
-    catch = relationship('Catch', back_populates='tournament_participants')
-
-# Add the Ranking class
-class Ranking(Base):
-    __tablename__ = 'Rankings'
-
-    ranking_id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey('Users.user_id', ondelete='CASCADE'))
-    score = Column(Integer, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    user = relationship('User', back_populates='rankings')
 
 # Add the TidalObservation class
 class TidalObservation(Base):

@@ -8,16 +8,20 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv()
 
 class BaseConfig(object):
-    # Upload directory setup 
+    # 환경 감지 (fly.io에서는 FLY_APP_NAME 환경변수 존재)
+    if os.getenv('FLY_APP_NAME'):
+        # Production (fly.io)
+        BASE_URL = f"https://{os.getenv('FLY_APP_NAME')}.fly.dev"
+    else:
+        # Development (로컬)
+        BASE_URL = "http://localhost"
+
+    # Upload directory setup
     UPLOAD_FOLDER = 'uploads'
     AVATAR_UPLOAD_FOLDER = os.path.join(UPLOAD_FOLDER, 'avatars')
-    
+
     # Client-allowed extension setup
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}
-    
-    # Os environment
-    SECRET_KEY = os.getenv('SECRET_KEY')
-    DATABASE_URL = os.getenv('DATABASE_URL')
 
     # Initialize directory : upload folder
     @staticmethod
@@ -32,52 +36,9 @@ class BaseConfig(object):
     os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
     CONF_SCORE = 0.5
     
-    # AI model - Detect result label mapping
-    LABELS_KOREAN = {
-        0: '감성돔',
-        1: '대구',
-        2: '꽃게',
-        3: '갈치',
-        4: '말쥐치',
-        5: '넙치',
-        6: '조피볼락',
-        7: '삼치',
-        8: '문치가자미',
-        9: '참문어',
-        10: '돌돔',
-        11: '참돔',
-        12: '낙지',
-        13: '대게',
-        14: '살오징어',
-        15: '옥돔',
-        16: '주꾸미'
-        }
-
-    # AI model - prohibited date
-    PROHIBITED_DATES = {
-        "넙치": "",
-        "조피볼락": "",
-        "참돔": "",
-        "감성돔": "05.01~05.31",
-        "돌돔": "",
-        "명태": "01.01~12.31",
-        "대구": "01.16~02.15",
-        "살오징어": "04.01~05.31",
-        "고등어": "04.01~06.30",
-        "삼치": "05.01~05.31",
-        "참문어": "05.16~06.30",
-        "전어": "05.01~07.15",
-        "말쥐치": "05.01~07.31",
-        "주꾸미": "05.11~08.31",
-        "낙지": "06.01~06.30",
-        "참홍어": "06.01~07.15",
-        "꽃게": "06.21~08.20",
-        "대게": "06.01~11.30",
-        "갈치": "07.01~07.31",
-        "참조기": "07.01~07.31",
-        "붉은대게": "07.10~08.25",
-        "옥돔": "07.21~08.20",
-        "연어": "10.01~11.30",
-        "쥐노래미": "11.01~12.31",
-        "문치가자미": "12.01~01.31"
-    }
+    # Firebase settings
+    FIREBASE_CREDENTIALS = os.getenv('FIREBASE_CREDENTIALS')
+    FIREBASE_DATABASE_ID = 'snapish-test'
+    
+    # Os environment
+    SECRET_KEY = os.getenv('SECRET_KEY')

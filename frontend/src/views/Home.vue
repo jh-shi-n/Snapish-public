@@ -37,10 +37,11 @@
             <div class="flex space-x-2 py-1">
               <div v-for="catchItem in displayedCatches" :key="catchItem.id"
                 class="bg-white p-4 rounded-xl shadow-lg flex-shrink-0 w-72 transition-all duration-300 hover:shadow-xl hover:scale-105">
-                <img :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
+                <img :src="getThumbnailUrlSync(catchItem)"
                   alt="Catch Image"
                   class="w-full h-48 object-cover rounded-lg mb-3 cursor-pointer"
-                  @click="openImagePopup(catchItem.imageUrl)" />
+                  @click="openImagePopup(catchItem)"
+                  @error="handleImageError" />
                 <p class="text-gray-800 text-lg font-semibold text-center">
                   {{ catchItem.detections[0].label }}
                 </p>
@@ -90,7 +91,7 @@
                     </div>
                     <span class="flex items-center">
                       <ClockIcon class="w-4 h-4 text-gray-400 mr-1" />
-                      <span>{{ new Date(issue.created_at).toLocaleDateString() }}</span>
+                      <span>{{ formatToKST(issue.created_at) }}</span>
                     </span>
                   </div>
                 </div>
@@ -130,15 +131,18 @@ import {
   MessageCircle,
   FishIcon,
 } from 'lucide-vue-next'
-import { onMounted, computed, ref, watch, onUnmounted } from "vue";
+import { onMounted, computed, ref, onUnmounted } from "vue";
 import { useStore } from "vuex";
 import { ensureTokenValidity } from '../services/tokenValid.js';
 import MulddaeWidget from '../components/MulddaeWidget.vue';
-import axios from 'axios';
+import axios from '@/axios.js';
+import { formatToKST } from '@/utils/dateUtils.js';
+
 
 const store = useStore();
-const baseUrl = process.env.VUE_APP_BASE_URL;
-const BACKEND_BASE_URL = baseUrl;
+
+// 중복 경고 방지용 Set
+const warnedUrls = new Set();
 
 const loading = ref(true);
 const isLoadingCatches = ref(false);
@@ -146,7 +150,7 @@ const isAuthenticated = computed(() => store.getters.isAuthenticated);
 
 const getPostImageUrl = (url) => {
   if (!url) return DEFAULT_IMAGE;
-  return url.startsWith('http') ? url : `${BACKEND_BASE_URL}${url}`;
+  return url.startsWith('http') ? url : DEFAULT_IMAGE;
 };
 
 onMounted(async () => {
@@ -159,9 +163,11 @@ onMounted(async () => {
       await store.dispatch("fetchPublicData");
     }
 
-    if (isAuthenticated.value && catches.value.length > 0) {
-      updateDisplayedCatches();
-      startAutoSlide();
+    if (isAuthenticated.value) {
+      await fetchRecentCatches();
+      if (displayedCatches.value.length > 0) {
+        startAutoSlide();
+      }
     }
 
     const response = await axios.get("/api/posts/top");
@@ -177,25 +183,81 @@ onUnmounted(() => {
   stopAutoSlide();
 });
 
-const catches = computed(() => store.getters.catches);
 const isImagePopupVisible = ref(false);
 const popupImageUrl = ref('');
 const displayedCatches = ref([]);
 
-function openImagePopup(imageUrl) {
-  popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
-  isImagePopupVisible.value = true;
-}
-
-function updateDisplayedCatches() {
-  displayedCatches.value = catches.value.slice().reverse();
-}
-
-watch(() => catches.value, () => {
-  if (catches.value.length > 0) {
-    updateDisplayedCatches();
+// Firebase Storage 이미지 URL 가져오기 (썸네일 우선)
+function getThumbnailUrlSync(catchItem) {
+  if (catchItem.images && catchItem.images.thumb_url) {
+    const thumbUrl = catchItem.images.thumb_url;
+    // 올바른 Firebase Storage URL인지 확인 (https로 시작해야 함)
+    if (thumbUrl.startsWith('https://storage.googleapis.com/')) {
+      return thumbUrl;
+    } else {
+      // 중복 경고 방지 - 같은 URL은 한 번만 경고
+      if (!warnedUrls.has(thumbUrl)) {
+        console.warn('Invalid Firebase Storage URL format, using placeholder:', thumbUrl);
+        warnedUrls.add(thumbUrl);
+      }
+      return DEFAULT_IMAGE;
+    }
   }
-}, { immediate: true });
+  return DEFAULT_IMAGE;
+}
+
+// 원본 이미지 URL 가져오기 (팝업용)
+function getOriginalImageUrl(catchItem) {
+  if (catchItem.images && catchItem.images.origin_url) {
+    const originUrl = catchItem.images.origin_url;
+    // 올바른 Firebase Storage URL인지 확인 (https로 시작해야 함)
+    if (originUrl.startsWith('https://storage.googleapis.com/')) {
+      return originUrl;
+    } else {
+      console.warn('Invalid Firebase Storage origin URL format:', originUrl);
+      return DEFAULT_IMAGE;
+    }
+  }
+  return DEFAULT_IMAGE;
+}
+
+// 이미지 에러 처리 (콘솔 출력 최소화)
+function handleImageError(event) {
+  // 콘솔 스팸을 방지하기 위해 로그 생략
+  // 이미지 로드 실패 시 기본 이미지로 대체
+  if (event.target.src !== DEFAULT_IMAGE) {
+    event.target.src = DEFAULT_IMAGE;
+  }
+}
+
+function openImagePopup(catchItem) {
+  const originalUrl = getOriginalImageUrl(catchItem);
+  if (originalUrl && originalUrl !== DEFAULT_IMAGE) {
+    popupImageUrl.value = originalUrl;
+    isImagePopupVisible.value = true;
+  } else {
+    console.warn('No valid image URL found for popup');
+  }
+}
+
+async function fetchRecentCatches() {
+  if (!isAuthenticated.value) {
+    displayedCatches.value = [];
+    return;
+  }
+
+  try {
+    isLoadingCatches.value = true;
+    const response = await axios.get('/api/catches/recent');
+    displayedCatches.value = response.data.data || [];
+  } catch (error) {
+    console.error('Error fetching recent catches:', error);
+    displayedCatches.value = [];
+  } finally {
+    isLoadingCatches.value = false;
+  }
+}
+
 
 const autoSlideInterval = ref(null);
 const scrollContainer = ref(null);

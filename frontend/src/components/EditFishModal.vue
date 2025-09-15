@@ -127,7 +127,7 @@ const fishData = ref({
 onMounted(() => {
   if (props.catchData) {
     fishData.value = {
-      name: props.catchData.detections[0].label,
+      name: props.catchData.detections && props.catchData.detections[0] ? props.catchData.detections[0].label : '',
       weight_kg: props.catchData.weight_kg,
       length_cm: props.catchData.length_cm,
       latitude: props.catchData.latitude,
@@ -169,9 +169,12 @@ const saveFishData = async () => {
     const updatedData = {
       id: props.catchData.id,
       ...props.catchData,
-      detections: [{
+      detections: props.catchData.detections && props.catchData.detections[0] ? [{
         ...props.catchData.detections[0],
         label: fishData.value.name
+      }] : [{
+        label: fishData.value.name,
+        confidence: 1.0
       }],
       catch_date,
       weight_kg: fishData.value.weight_kg,

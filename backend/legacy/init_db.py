@@ -1,7 +1,7 @@
 import os
 from sqlalchemy import inspect
 from models import Base, engine
-from services.initialize_db import insert_fishing_place_data, insert_tidal_data
+from services.initialize_db import insert_fishing_place_data, insert_tidal_data, insert_fish_species_data
 
 
 def get_json_file_path(filename):
@@ -21,10 +21,12 @@ def init_db():
         Base.metadata.create_all(engine)
         print("✅ Database tables created successfully.")
         
-    print("Update Tidal & fishing Place Table..")
+    print("Update Fish Species, Tidal & Fishing Place Tables..")
+    fish_species_json_file_path = get_json_file_path("fishing_species_v1.json")
     fishing_place_json_file_path = get_json_file_path("fishing_place_v1.json")
     tidal_json_file_path = get_json_file_path("tidal_observations.json")
-    
+
+    insert_fish_species_data(fish_species_json_file_path)
     insert_fishing_place_data(fishing_place_json_file_path)
     insert_tidal_data(tidal_json_file_path)
         

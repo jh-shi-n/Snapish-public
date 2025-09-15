@@ -52,12 +52,21 @@
                     >
                         <!-- 이미지 섹션 -->
                         <div class="relative aspect-[4/3] overflow-hidden bg-gray-100">
-                            <img 
-                                :src="`${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`" 
+                            <img
+                                v-if="getImageUrl(catchItem)"
+                                :src="getImageUrl(catchItem)"
                                 alt="Catch Image"
                                 class="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform duration-300"
-                                @click="openImagePopup(catchItem.imageUrl)"
+                                @click="openImagePopup(catchItem)"
+                                @error="handleImageError"
                             />
+                            <!-- 이미지 로드 실패 또는 없음 -->
+                            <div v-else class="w-full h-full flex items-center justify-center bg-gray-200">
+                                <div class="text-center text-gray-500">
+                                    <div class="text-4xl mb-2">📷</div>
+                                    <p class="text-sm">이미지를 불러올 수 없습니다</p>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- 정보 섹션 -->
@@ -346,9 +355,44 @@ const handleFishDataSave = async (updatedData) => {
     }
 };
 
-function openImagePopup(imageUrl) {
-    popupImageUrl.value = `${BACKEND_BASE_URL}/api/uploads/${imageUrl}`;
-    isImagePopupVisible.value = true;
+// 이미지 URL 가져오기 (Firebase Storage 대응)
+function getImageUrl(catchItem) {
+    if (catchItem.images && catchItem.images.thumb_url) {
+        // 새로운 형식: Firebase Storage 이미지
+        return catchItem.images.thumb_url;
+    } else if (catchItem.imageUrl) {
+        // 기존 형식: 로컬 이미지 (하위 호환성)
+        return `${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`;
+    }
+    return null;
+}
+
+// 원본 이미지 URL 가져오기
+function getOriginalImageUrl(catchItem) {
+    if (catchItem.images && catchItem.images.origin_url) {
+        // 새로운 형식: Firebase Storage 원본 이미지
+        return catchItem.images.origin_url;
+    } else if (catchItem.imageUrl) {
+        // 기존 형식: 로컬 이미지 (하위 호환성)
+        return `${BACKEND_BASE_URL}/api/uploads/${catchItem.imageUrl}`;
+    }
+    return null;
+}
+
+// 이미지 에러 처리
+function handleImageError(event) {
+    console.warn('Image failed to load:', event.target.src);
+    event.target.style.display = 'none';
+}
+
+function openImagePopup(catchItem) {
+    const originalUrl = getOriginalImageUrl(catchItem);
+    if (originalUrl) {
+        popupImageUrl.value = originalUrl;
+        isImagePopupVisible.value = true;
+    } else {
+        alert('이미지를 찾을 수 없습니다.');
+    }
 }
 
 function confirmDelete(catchId) {

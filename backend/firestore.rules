@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper 함수들
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // 1. Users 컬렉션 규칙
+    match /users/{userId} {
+      // 로그인한 유저만 읽기 가능
+      allow read: if isAuthenticated();
+      // 본인 계정만 생성 가능
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      // 본인 계정만 수정/삭제 가능
+      allow update, delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // 2. Catches 컬렉션 규칙
+    match /catches/{catchId} {
+      // 본인의 기록만 읽기 가능
+      allow read: if isAuthenticated() &&
+        resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+      // 로그인한 유저가 본인 기록만 생성 가능
+      allow create: if isAuthenticated() &&
+        request.resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+      // 본인 기록만 수정/삭제 가능
+      allow update, delete: if isAuthenticated() &&
+        resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    // 3. Posts 컬렉션 규칙
+    match /posts/{postId} {
+      // 모든 사용자가 읽기 가능 (로그인 불필요)
+      allow read: if true;
+      // 로그인한 유저만 작성 가능
+      allow create: if isAuthenticated() &&
+        request.resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+      // 작성자만 수정/삭제 가능
+      allow update, delete: if isAuthenticated() &&
+        resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+
+      // 3-1. Likes 서브컬렉션 (현재 구조 유지)
+      match /likes/{userId} {
+        // 모두 읽기 가능
+        allow read: if true;
+        // 본인 좋아요만 생성/삭제 가능
+        allow create, delete: if isAuthenticated() && request.auth.uid == userId;
+        // 좋아요는 수정 불가
+        allow update: if false;
+      }
+
+      // 3-2. Comments 서브컬렉션
+      match /comments/{commentId} {
+        // 모두 읽기 가능
+        allow read: if true;
+        // 로그인한 유저는 댓글 작성 가능
+        allow create: if isAuthenticated() &&
+          request.resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+        // 댓글 수정은 불가
+        allow update: if false;
+        // 본인 댓글만 삭제 가능
+        allow delete: if isAuthenticated() &&
+          resource.data.user_ref == /databases/$(database)/documents/users/$(request.auth.uid);
+      }
+    }
+
+    // 4. 기타 정적 데이터 (읽기 전용)
+    match /fish_species/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /tidal_observations/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /fishing_places/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

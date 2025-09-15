@@ -1,7 +1,8 @@
 import axios from "axios";
 import store from "@/store/index.js";
 
-const baseUrl = process.env.VUE_APP_BASE_URL;
+// 환경에 따른 API URL 설정 (환경변수 사용)
+const baseUrl = process.env.VUE_APP_API_URL || process.env.VUE_APP_BASE_URL;
 const TARGET_FUNCTIONS = ["/api/predict", '/api/catches', '/api/profile'];
 const IMAGE_UPLOAD_APIS = ["/api/posts"]
 
@@ -56,13 +57,39 @@ instance.interceptors.request.use(async (config) => {
   return config;
 });
 
-// Add a request interceptor to include the token
+// Add a request interceptor to include Firebase ID Token
 instance.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem("token");
-    if (token) {
-      config.headers["Authorization"] = `Bearer ${token}`;
+  async (config) => {
+    try {
+      // Firebase Auth에서 현재 사용자의 ID Token 가져오기
+      const { auth } = await import('@/firebase/config');
+      const user = auth.currentUser;
+
+      if (user) {
+        const idToken = await user.getIdToken();
+        config.headers["Authorization"] = `Bearer ${idToken}`;
+      }
+    } catch (error) {
+      // Firebase Auth가 초기화되지 않았거나 사용자가 로그인하지 않은 경우
+      console.warn('Firebase ID Token을 가져올 수 없습니다:', error);
+
+      // Firebase 설정 오류인 경우 메인 페이지로 이동
+      if (error.message && error.message.includes('Firebase 설정 오류')) {
+        console.error('Firebase 설정 문제로 인해 인증을 사용할 수 없습니다.');
+        // 메인 페이지로 강제 이동
+        if (window.location.pathname !== '/') {
+          window.location.href = '/';
+        }
+        return config;
+      }
+
+      // 기존 localStorage 토큰도 확인 (호환성을 위해)
+      const token = localStorage.getItem("token");
+      if (token) {
+        config.headers["Authorization"] = `Bearer ${token}`;
+      }
     }
+
     return config;
   },
   (error) => {
@@ -70,36 +97,81 @@ instance.interceptors.request.use(
   }
 );
 
-// Add a response interceptor to handle token expiration
+// Add a response interceptor to handle Firebase Auth token expiration
 instance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    if (
-      error.response &&
-      error.response.status === 401 &&
-      !originalRequest._retry &&
-      TARGET_FUNCTIONS.some((endpoint) => originalRequest.url.includes(endpoint))
-    ) {
-      originalRequest._retry = true;
+    // 401 에러 처리
+    if (error.response && error.response.status === 401) {
+      // 타겟 함수에 대한 401 에러인 경우 토큰 갱신 시도
+      if (
+        !originalRequest._retry &&
+        TARGET_FUNCTIONS.some((endpoint) => originalRequest.url.includes(endpoint))
+      ) {
+        originalRequest._retry = true;
 
-      try {
-        // 🔹 Refresh Token을 이용하여 Access Token 갱신
-        await store.dispatch("refreshAccessToken");
+        try {
+          // Firebase Auth에서 토큰 갱신
+          const { auth } = await import('@/firebase/config');
+          const user = auth.currentUser;
 
-        // 🔹 새 Access Token으로 요청 재시도
-        originalRequest.headers["Authorization"] = `Bearer ${localStorage.getItem("token")}`;
-        return instance(originalRequest);
-      } catch (refreshError) {
-        console.error("토큰 갱신 실패, 로그아웃 처리", refreshError);
-        store.dispatch("logout"); // 로그아웃 처리
+          if (user) {
+            // Firebase에서 새 ID Token 가져오기 (강제 갱신)
+            const newIdToken = await user.getIdToken(true);
+            originalRequest.headers["Authorization"] = `Bearer ${newIdToken}`;
+            return instance(originalRequest);
+          } else {
+            // 사용자가 로그인되어 있지 않은 경우 로그아웃 처리
+            throw new Error("사용자가 인증되어 있지 않습니다.");
+          }
+        } catch (refreshError) {
+          console.error("Firebase 토큰 갱신 실패, 로그아웃 처리", refreshError);
+          await handleAuthError();
+        }
+      } else {
+        // 타겟 함수가 아니거나 재시도한 경우에도 401이면 로그아웃
+        console.error("인증 실패: 토큰이 유효하지 않습니다.");
+        await handleAuthError();
       }
+    }
+
+    // 기타 토큰 관련 에러 처리 (403, 등)
+    if (error.response && (error.response.status === 403 ||
+        (error.response.data && error.response.data.message &&
+         error.response.data.message.includes('토큰')))) {
+      console.error("토큰 관련 에러 발생:", error.response.data);
+      await handleAuthError();
     }
 
     return Promise.reject(error);
   }
 );
+
+// 인증 에러 처리 함수
+async function handleAuthError() {
+  try {
+    // Firebase Auth에서 로그아웃
+    const { auth } = await import('@/firebase/config');
+    await auth.signOut();
+  } catch (signOutError) {
+    console.error("Firebase 로그아웃 실패:", signOutError);
+  }
+
+  // Vuex 상태 초기화
+  store.dispatch("logout");
+
+  // localStorage 정리
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+
+  // 메인 페이지로 이동
+  if (window.location.pathname !== '/') {
+    alert('로그인 세션이 만료되어 메인 페이지로 이동합니다.');
+    window.location.href = '/';
+  }
+}
 
 
 export default instance;

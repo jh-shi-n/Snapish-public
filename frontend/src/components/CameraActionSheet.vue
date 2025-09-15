@@ -198,61 +198,39 @@ const handlePredictResponse = async (response) => {
 
     const data = response.data
     const detections = data.detections;
-    const imageUrl = data.imageUrl || null;
-    const imageBase64 = data.image_base64 || null;
     const catchId = data.id || null;
-    const assistant_request_id = data.assistant_request_id || null;
 
     if (detections && detections.length > 0) {
-        const currentDate = new Date();
-        const currentMonthDay = `${(currentDate.getMonth() + 1).toString().padStart(2, '0')}.${currentDate.getDate().toString().padStart(2, '0')}`;
+        // isProhibited는 이제 백엔드에서 전달받음
+        const isProhibited = data.isProhibited || false;
+        console.log('금어기 여부 (백엔드):', isProhibited);
+        console.log('Catch ID:', catchId);
 
-        console.log('현재 날짜:', currentMonthDay);
-
-        const isProhibited = detections.some(detection => {
-            const prohibitedDates = detection.prohibited_dates;
-            console.log('감지된 물고기:', detection.label);
-            console.log('금어기 날짜:', prohibitedDates);
-
-            if (!prohibitedDates) return false;
-
-            const [start, end] = prohibitedDates.split('~');
-            console.log('시작 날짜:', start, '종료 날짜:', end);
-
-            if (end.startsWith('01.')) {
-                return (currentMonthDay >= start || currentMonthDay <= end);
-            } else {
-                return currentMonthDay >= start && currentMonthDay <= end;
-            }
-        });
-
-        console.log('금어기 여부:', isProhibited);
-
-        const routeName = isProhibited ? 'FishResultWarning' : 'FishResultNormal';
-        const queryParams = {
-            imageUrl,
-            imageBase64,
-            detections: encodeURIComponent(JSON.stringify(detections)),
-            prohibitedDates: detections[0].prohibited_dates || '알 수 없음',
-            timestamp: Date.now(),
-            catchId,
-            assistant_request_id
-        };
-
-        // 현재 경로가 결과 페이지인지 확인
-        const isResultPage = router.currentRoute.value.name?.includes('FishResult');
-        const navigationMethod = isResultPage ? router.replace : router.push;
-
-        // to-do : apply error status
+        // Query String 기반 라우팅으로 복구
         if (store.state.isAuthenticated) {
             await store.dispatch('fetchCatches');
-            await navigationMethod({
-                name: routeName,
-                query: {
-                    ...queryParams,
-                    _timestamp: Date.now()
-                }
-            });
+            if (isProhibited) {
+                await router.push({
+                    name: 'FishResultWarning',
+                    query: {
+                        detections: encodeURIComponent(JSON.stringify(detections)),
+                        imageUrl: data.imageUrl,
+                        isProhibited: isProhibited,
+                        assistant_request_id: data.assistant_request_id,
+                        catchId: catchId
+                    }
+                });
+            } else {
+                await router.push({
+                    name: 'FishResultNormal',
+                    query: {
+                        detections: encodeURIComponent(JSON.stringify(detections)),
+                        imageUrl: data.imageUrl,
+                        assistant_request_id: data.assistant_request_id,
+                        catchId: catchId
+                    }
+                });
+            }
         } 
     } else {
         alert('알 수 없는 오류가 발생하였습니다.');
