@@ -1,6 +1,8 @@
 # Resource files
 **/backend/data
 **/.env
+**/.env.production
+**/.env.deployment
 **/node_modules/*
 **/package-lock.json
 **/snapish-firebase-key.json

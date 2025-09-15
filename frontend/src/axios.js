@@ -1,7 +1,8 @@
 import axios from "axios";
 import store from "@/store/index.js";
 
-const baseUrl = process.env.VUE_APP_BASE_URL;
+// 환경에 따른 API URL 설정 (환경변수 사용)
+const baseUrl = process.env.VUE_APP_API_URL || process.env.VUE_APP_BASE_URL;
 const TARGET_FUNCTIONS = ["/api/predict", '/api/catches', '/api/profile'];
 const IMAGE_UPLOAD_APIS = ["/api/posts"]
 

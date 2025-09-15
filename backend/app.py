@@ -20,9 +20,25 @@ def create_app():
     app.config.from_object(BaseConfig)
     BaseConfig.init_app(app)
     
-    # CORS (Cross-origin resource sharing) 설정
+    # CORS (Cross-origin resource sharing) 설정 - 환경에 따라 동적 설정
+    if os.getenv('FLY_APP_NAME'):  # Production 환경
+        allowed_origins = [
+            'https://snapish.vercel.app',
+            'https://snapish-git-release-v2-firebase-jh-shi-ns-projects.vercel.app',
+            'https://snapish-26mdmd0zj-jh-shi-ns-projects.vercel.app'
+        ]
+    else:  # Development 환경
+        allowed_origins = [
+            'http://localhost:5000',
+            'http://localhost:8080',
+            'http://localhost:3000',
+            'http://127.0.0.1:5000',
+            'http://127.0.0.1:8080',
+            'http://127.0.0.1:3000'
+        ]
+
     CORS(app, resources={r"/*": {
-        "origins": [f'{BaseConfig.BASE_URL}:5000', f'{BaseConfig.BASE_URL}:8080', 'https://snapish-git-release-v2-firebase-jh-shi-ns-projects.vercel.app' , 'https://snapish.vercel.app' ],
+        "origins": allowed_origins,
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         "allow_headers": ["Content-Type", "Authorization"]
     }}, supports_credentials=True)
