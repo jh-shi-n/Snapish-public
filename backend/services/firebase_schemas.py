@@ -24,6 +24,7 @@ def create_user_schema(username: str, email: str) -> Dict[str, Any]:
     return {
         'username': username,
         'email': email,
+        'role': 'user',  # 기본 권한은 일반 유저
         'avatar': None,  # 초기 계정은 아바타 없음
         'created_at': datetime.now()
     }
